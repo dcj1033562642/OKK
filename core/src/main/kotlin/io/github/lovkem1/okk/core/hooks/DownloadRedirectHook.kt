@@ -48,6 +48,11 @@ object DownloadRedirectHook {
 
     fun install(context: Context, classLoader: ClassLoader, modulePath: String?) {
         if (!installed.compareAndSet(false, true)) return
+        // 暂不适配：设置页置灰的同时不安装 hook，避免提示成功但文件没搬
+        if (io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(KEY_ENABLED)) {
+            xlog("install skipped: suspended (${io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT})")
+            return
+        }
         xlog("installing...")
         locateAndHookScopedStorageUtil(classLoader)
         hookExportFileRedirect(classLoader)

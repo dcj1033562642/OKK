@@ -371,6 +371,7 @@ object CompatCheckUi {
         private val trackColor = if (isNight) Color.parseColor("#2A2B33") else Color.parseColor("#E5E7EB")
 
         private lateinit var tvPercent: TextView
+        private lateinit var tvStuckHint: TextView
         private lateinit var tvCurrent: TextView
         private lateinit var wave: WaveProgressView
         private lateinit var dots: DotsLoadingView
@@ -442,7 +443,19 @@ object CompatCheckUi {
             titleCol.addView(label("功能适配检测", 17, true, textMain))
             titleCol.addView(space(2))
             titleCol.addView(label("OKK 探针实时深度匹配中", 11, false, textSub))
+            // 卡在地球启动页 / 首屏迟迟不推进时，给一句明确说明，避免用户以为微信卡死
+            tvStuckHint = label("", 11, false, warnColor).apply {
+                visibility = android.view.View.GONE
+            }
+            titleCol.addView(tvStuckHint)
             headerRow.addView(titleCol)
+            // 6 秒还没推进，说明卡在启动页/首屏初始化：明确提示「功能适配中」
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching {
+                    tvStuckHint.text = "${io.github.lovkem1.okk.core.compat.FeatureSuspend.LOADING_HINT}，请稍候"
+                    tvStuckHint.visibility = android.view.View.VISIBLE
+                }
+            }, 6000L)
 
             val percentCol = LinearLayout(host).apply {
                 orientation = LinearLayout.VERTICAL

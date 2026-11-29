@@ -21,6 +21,11 @@ object ThemeWallpaperHook {
 
     fun install(context: Context, classLoader: ClassLoader, modulePath: String? = null) {
         if (!installed.compareAndSet(false, true)) return
+        // 暂不适配：设置页置灰的同时也不安装 hook，避免出现「铺半边」这类半成品效果
+        if (io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(ThemeWallpaperConfig.KEY_ENABLED)) {
+            xlog("install skipped: suspended (${io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT})")
+            return
+        }
         ThemeWallpaperController.installListener()
         ThemeWallpaperConfig.reloadIfNeeded(force = true)
         // 默认不透明度取可感知区间（0.15~0.45 更明显）

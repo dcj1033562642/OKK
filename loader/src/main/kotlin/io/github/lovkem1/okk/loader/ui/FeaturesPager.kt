@@ -2403,6 +2403,52 @@ fun ScriptCategoryDetailScreen(onBack: () -> Unit) {
 
 // ── 单条功能开关（对齐 wcx FeatureRow：SwitchPreference + 齿轮图标 + hasConfig 点击配置）──
 
+// ── 暂不适配功能行：置灰 + 点击弹提示 ──
+@Composable
+fun SuspendedFeatureRow(feat: FeatureDescriptor) {
+    val ctx = LocalContext.current
+    BasicComponent(
+        onClick = { showSuspendDialog(ctx) },
+        endActions = {
+            Text(
+                text = "暂不适配",
+                fontSize = 11.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    ) {
+        Text(
+            text = feat.title,
+            fontSize = MiuixTheme.textStyles.headline1.fontSize,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            color = BasicComponentDefaults.titleColor().color.copy(alpha = 0.45f),
+        )
+        Text(
+            text = feat.summary,
+            fontSize = MiuixTheme.textStyles.body2.fontSize,
+            color = BasicComponentDefaults.summaryColor().color.copy(alpha = 0.45f),
+        )
+    }
+}
+
+private fun showSuspendDialog(ctx: android.content.Context) {
+    val hint = io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT
+    runCatching {
+        android.app.AlertDialog.Builder(ctx)
+            .setTitle("暂不适配")
+            .setMessage(hint)
+            .setPositiveButton("好", null)
+            .show()
+    }.onFailure {
+        Toast.makeText(ctx, hint, Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 fun FeatureSwitchRow(feat: FeatureDescriptor) {
     val activity = LocalContext.current as? Activity
@@ -2410,6 +2456,13 @@ fun FeatureSwitchRow(feat: FeatureDescriptor) {
         mutableStateOf(FeatureCatalog.isFeatureOn(feat.key, feat.defaultOn))
     }
     var showConfig by remember(feat.key) { mutableStateOf(false) }
+    // 暂不适配的功能：置灰、不给切换、点击只弹提示
+    val suspended = io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(feat.key)
+
+    if (suspended) {
+        SuspendedFeatureRow(feat)
+        return
+    }
 
     if (feat.hasConfig) {
         // 带配置项：BasicComponent + 齿轮图标 + Switch（对齐 wcx ClickableFeature）
