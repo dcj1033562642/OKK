@@ -177,6 +177,9 @@ class MainActivity : AppCompatActivity() {
     private var surfaceColor = Color.WHITE
     private var fieldColor = Color.parseColor("#F0F1F3")
     private var titleColor = Color.parseColor("#050505")
+    /** 本次会话是否已提示过「所有文件访问权限」，避免反复弹窗打断使用 */
+    private var storagePrompted = false
+
     private var primaryText = Color.parseColor("#111111")
     private var secondaryText = Color.parseColor("#72757C")
     private var sectionText = Color.parseColor("#7F8594")
@@ -208,12 +211,13 @@ class MainActivity : AppCompatActivity() {
                 .apply()
         }
         applyPalette()
-        ensureStorageAccess()
         makePrefsReadable()
         // 每次打开设置页，把圆形头像配置强制同步到公共文件（微信侧可读）
         syncRoundAvatarPublic()
         applySystemBars()
         setContentView(buildScreen())
+        // 权限提示放到界面渲染之后，避免没授权时一进 App 就被系统设置页顶掉
+        ensureStorageAccess()
         applyNavChrome()
         installBackHandler()
         renderContent()
@@ -293,24 +297,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 申请存储权限，保证 /sdcard/AChat/achat_config.properties 可写 */
-    private fun ensureStorageAccess() {
+    /**
+     * 检查「所有文件访问权限」，保证跨进程配置目录
+     * /storage/emulated/0/Android/media/com.tencent.mm/OKK 可写。
+     *
+     * 旧实现在 onCreate 里直接 startActivity 跳系统设置：没授权时每次打开
+     * 模块 App 都会被弹出去，页面还没渲染完就切走，表现为「进不去设置」。
+     * 现在改为先进界面、再引导授权，且本次会话只提示一次。
+     *
+     * @return 是否已具备写入微信 media 目录的权限
+     */
+    private fun ensureStorageAccess(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                runCatching {
-                    startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:$packageName")
-                        )
-                    )
-                }.onFailure {
-                    runCatching {
-                        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                    }
-                }
+            if (Environment.isExternalStorageManager()) return true
+            if (!storagePrompted) {
+                storagePrompted = true
+                window.decorView.post { showStorageAccessDialog() }
             }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val need = arrayOf(
                 Manifest.permission.READ_EXTERNAL_STORAGE,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -319,6 +325,47 @@ class MainActivity : AppCompatActivity() {
             }
             if (need.isNotEmpty()) {
                 ActivityCompat.requestPermissions(this, need.toTypedArray(), 0x0A11)
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun showStorageAccessDialog() {
+        if (isFinishing || isDestroyed) return
+        runCatching {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("需要「所有文件访问权限」")
+                .setMessage(
+                    "Lokk 的功能开关保存在微信的公共目录里，没有这个权限时，" +
+                        "本页的开关改动写不进配置文件，微信侧读到的仍是关闭状态，" +
+                        "看起来就是「功能都没生效」。\n\n" +
+                        "点「去授权」→ 打开「所有文件访问权限」→ 允许，然后回到本页。"
+                )
+                .setPositiveButton("去授权") { _, _ -> requestAllFilesAccess() }
+                .setNegativeButton("稍后") { _, _ -> }
+                .setCancelable(true)
+                .show()
+        }
+    }
+
+    private fun requestAllFilesAccess() {
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }.onFailure {
+                Toast.makeText(
+                    this,
+                    "无法打开权限页，请到 设置 → 应用 → 特殊应用权限 → 所有文件访问权限 中手动授予",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -547,7 +594,17 @@ class MainActivity : AppCompatActivity() {
     private fun allFeatures(): List<FeatureDef> =
         FeatureCategory.entries.flatMap { featuresIn(it) }
 
-    private fun featureOn(f: FeatureDef): Boolean = bool(f.key, f.defaultValue)
+    /**
+     * 功能开关的实际状态。
+     *
+     * 微信进程只读公共配置（media 目录的 properties 文件），模块 App 本地 SP
+     * 对它不可见。旧实现只看本地 SP，导致「桌面图标里显示已开启、微信里毫无反应」。
+     * 这里以公共配置为准，本地 SP 仅作回退。
+     */
+    private fun featureOn(f: FeatureDef): Boolean {
+        val local = bool(f.key, f.defaultValue)
+        return runCatching { PublicConfigStore.getBoolean(f.key, local) }.getOrDefault(local)
+    }
 
     private fun featureListRow(f: FeatureDef): View {
         val on = featureOn(f)
@@ -1966,7 +2023,10 @@ class MainActivity : AppCompatActivity() {
         onChanged: (() -> Unit)? = null
     ): View {
         val switch = SwitchMaterial(this).apply {
-            isChecked = bool(key, defaultValue)
+            val localOn = bool(key, defaultValue)
+            isChecked = runCatching {
+                PublicConfigStore.getBoolean(key, localOn)
+            }.getOrDefault(localOn)
             isEnabled = enabled
             thumbTintList = switchThumbTint()
             trackTintList = switchTrackTint()
@@ -1976,15 +2036,24 @@ class MainActivity : AppCompatActivity() {
             scaleY = 0.92f
             setOnCheckedChangeListener { _, checked ->
                 if (!enabled) return@setOnCheckedChangeListener
+                val changes = linkedMapOf<String, Boolean>(key to checked)
+                if (key == Keys.ANTI_REVOKE && !checked) {
+                    changes[Keys.REVOKE_NOTICE] = false
+                }
+                if (key == Keys.ANTI_REVOKE && checked && !prefs.contains(Keys.REVOKE_NOTICE)) {
+                    changes[Keys.REVOKE_NOTICE] = true
+                }
+                // 本地 SP：模块 App 自身状态（回退用）
                 prefs.edit().apply {
-                    putBoolean(key, checked)
-                    if (key == Keys.ANTI_REVOKE && !checked) {
-                        putBoolean(Keys.REVOKE_NOTICE, false)
-                    }
-                    if (key == Keys.ANTI_REVOKE && checked && !prefs.contains(Keys.REVOKE_NOTICE)) {
-                        putBoolean(Keys.REVOKE_NOTICE, true)
-                    }
+                    changes.forEach { (k, v) -> putBoolean(k, v) }
                 }.apply()
+                // 公共配置：微信进程真正读取的位置，必须同步写入才会生效
+                runCatching {
+                    PublicConfigStore.putAll(
+                        changes.mapValues { (_, v) -> v.toString() },
+                        async = true
+                    )
+                }
                 makePrefsReadable()
                 when (key) {
                     Keys.NIGHT_MODE -> {

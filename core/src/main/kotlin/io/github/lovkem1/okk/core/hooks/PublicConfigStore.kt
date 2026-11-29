@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
 object PublicConfigStore {
     private val FILE: String get() = SecureStrings.d("wD9FxyhJwzVew3RL2jxC3DlzxztE0Ds=")
     private const val MEDIA_DIR = "/storage/emulated/0/Android/media/com.tencent.mm/OKK"
+    private const val LEGACY_DIR = "/storage/emulated/0/Android/media/com.tencent.mm/AChat"
 
     private val cache = ConcurrentHashMap<String, String>()
     private val lastLoad = AtomicLong(0L)
@@ -29,9 +30,54 @@ object PublicConfigStore {
 
     @Volatile private var migrated = false
 
-    /** 配置默认值版本：升级到此版本时一次性把所有功能开关重置为关闭。 */
+    /** 配置默认值版本：用于识别 1.2.63 那次「一次性强制关闭」把老用户配置清零的情况。 */
     private const val KEY_DEFAULTS_VERSION = "feature_defaults_version"
-    private const val DEFAULTS_VERSION = "2"
+    private const val DEFAULTS_VERSION = "4"
+
+    /**
+     * 1.2.63 之前各功能开关的默认值（只列与当前默认不同的项）。
+     *
+     * 老用户升级时，配置文件里缺失的键必须按这张表回填，否则会被新的 false 默认
+     * 悄悄关掉；1.2.63 曾用 `feature_defaults_version=2` 把老用户开关整体写成
+     * false，升级到 3 时若发现仍是「全 false」，按这张表恢复。
+     */
+    private val legacyDefaults: Map<String, String> = mapOf(
+        "anti_revoke" to "true",
+        "close_friend_hide_conversation" to "true",
+        "close_friend_hide_contact" to "true",
+        "close_friend_hide_sns" to "true",
+        "close_friend_hide_search" to "true",
+        "revoke_notice_enabled" to "true",
+        "anti_revoke_keep_self" to "true",
+        "media_protect_enabled" to "true",
+        "anti_moments_delete" to "true",
+        "swipe_quote" to "true",
+        "bubble_enabled" to "true",
+        "detail_enabled" to "true",
+        "input_stats_enabled" to "true",
+        "input_stats_count_send" to "true",
+        "anti_moments_comment_revoke" to "true",
+        "auto_login_win_sync_msg" to "true",
+        "auto_login_win_show_device" to "true",
+        "auto_login_win_auto_click" to "true",
+        "home_avatar_entry" to "true",
+        "remove_call_limits_enabled" to "true",
+        "chat_toolbar_enabled" to "true",
+        "auto_dpi_scaling_enabled" to "true",
+        "disable_hot_update" to "true",
+        "download_redirect_enabled" to "true",
+        "member_title_show_member" to "true",
+        "conv_card_enabled" to "true",
+        "fold_banner_fixed" to "true",
+        "bottom_tab_floating_labels" to "true",
+        "bottom_tab_floating_badge" to "true",
+        "night_mode_follow" to "true",
+        // 只在功能目录里定义、不在 defaults 中的开关
+        "block_typing_report" to "true",
+        "swipe_delete_keep" to "true",
+        "conversation_grouping_enabled" to "true",
+        "floating_quick_entry" to "true"
+    )
     /** 需要随版本迁移强制关闭的功能开关（不含 settings_entry_enabled 入口）。 */
     private val featureSwitchKeys = listOf(
         "anti_revoke", "close_friend_hide_conversation", "close_friend_hide_contact",
@@ -45,6 +91,13 @@ object PublicConfigStore {
         "night_mode_follow", "block_typing_report", "swipe_delete_keep",
         "conversation_grouping_enabled", "floating_quick_entry", "java_plugin_enabled",
         "finder_video_download"
+    )
+
+    /** 需求1（1.2.68 起）改为默认开启的功能开关：升级时覆盖旧默认写入的 false。 */
+    private val defaultOnKeys = listOf(
+        "anti_revoke", "anti_moments_delete", "anti_moments_comment_revoke",
+        "remove_moments_ads", "floating_quick_entry", "disable_hot_update",
+        "edit_message"
     )
 
     // 配置变化监听器：key -> listeners。保存配置后立即回调，实现“保存即生效”。
@@ -79,7 +132,7 @@ object PublicConfigStore {
         if (migrated) return
         migrated = true
         runCatching {
-            val oldDir = File("/storage/emulated/0/Android/media/com.tencent.mm/AChat")
+            val oldDir = File(LEGACY_DIR)
             val newDir = File(MEDIA_DIR)
             if (!oldDir.isDirectory) return
             val newCfg = File(newDir, FILE)
@@ -95,7 +148,7 @@ object PublicConfigStore {
     }
 
     private val defaults = linkedMapOf(
-        "anti_revoke" to "false",
+        "anti_revoke" to "true",
         "close_friend_enabled" to "false",
         "close_friend_hide_conversation" to "false",
         "close_friend_hide_contact" to "false",
@@ -105,7 +158,7 @@ object PublicConfigStore {
         "anti_revoke_keep_self" to "false",
         "anti_revoke_notice_text" to "{name}撤回了一条消息",
         "media_protect_enabled" to "false",
-        "anti_moments_delete" to "false",
+        "anti_moments_delete" to "true",
         "swipe_quote" to "false",
         "swipe_repeat" to "false",
         "quote_delete_clear" to "false",
@@ -127,7 +180,7 @@ object PublicConfigStore {
         "input_stats_template" to "今日已发\${totalMsg}条",
         "round_avatar_enabled" to "false",
         "round_avatar_radius" to "0.36",
-        "anti_moments_comment_revoke" to "false",
+        "anti_moments_comment_revoke" to "true",
         "virtual_location_enabled" to "false",
         "virtual_location_latitude" to "",
         "virtual_location_longitude" to "",
@@ -136,9 +189,10 @@ object PublicConfigStore {
         "auto_login_win_show_device" to "false",
         "auto_login_win_auto_device" to "false",
         "auto_login_win_auto_click" to "false",
-        "remove_moments_ads" to "false",
+        "remove_moments_ads" to "true",
         "profile_id" to "false",
         "home_avatar_entry" to "false",
+        "floating_quick_entry" to "true",
         "home_drawer_shortcuts" to "qrcode,pay,favorite",
         "home_drawer_signature" to "Lokk 快捷面板",
         "home_status_custom" to "",
@@ -150,7 +204,7 @@ object PublicConfigStore {
         "remove_call_limits_enabled" to "false",
         "chat_toolbar_enabled" to "false",
         "auto_dpi_scaling_enabled" to "false",
-        "disable_hot_update" to "false",
+        "disable_hot_update" to "true",
         "download_redirect_enabled" to "false",
         "real_name_tail" to "false",
         "real_name_tail_color" to "#9E9E9E",
@@ -159,7 +213,7 @@ object PublicConfigStore {
         "member_title_owner" to "群主",
         "member_title_admin" to "管理员",
         "member_title_member" to "成员",
-        "edit_message" to "false",
+        "edit_message" to "true",
         "hide_home_divider" to "false",
         "conv_card_enabled" to "false",
         "conv_card_inset_dp" to "10",
@@ -292,11 +346,34 @@ object PublicConfigStore {
 
     fun ensureDefaults(context: Context? = null, asyncWrite: Boolean = false) {
         reload(force = true)
-        var changed = configFiles().none { it.isFile }
-        defaults.forEach { (k, v) ->
-            if (!cache.containsKey(k)) {
-                cache[k] = v
-                changed = true
+        // 配置文件不存在 = 全新安装：功能开关一律默认关闭。
+        // 配置文件存在 = 升级：保留用户已有的值，缺失的键回填「旧版默认」，
+        // 否则会被新的 false 默认悄悄关掉，升级后功能像全废了一样。
+        val cfgFile = configFiles().firstOrNull()
+        // 真正写在配置文件里的键。reload() 会用当前 defaults（全 false）兜底，单看 cache
+        // 无法区分「文件里缺这个键」还是「默认值填充」；这里单独解析文件原始键，
+        // 才能正确判断升级时需要按旧版默认回填哪些键（否则下面按 cache.containsKey 判断
+        // 永远为 true，回填逻辑形同虚设，老用户升级后功能依旧全关）。
+        val fileKeys: Set<String> = runCatching {
+            if (cfgFile?.isFile == true) parse(cfgFile.readText(Charsets.UTF_8)).keys else emptySet()
+        }.getOrDefault(emptySet())
+        // 目录里已有其它模块文件（hook_alive.txt / 日志 / 旧 AChat 目录）说明模块曾经运行过，
+        // 属于升级而非全新安装。否则配置一旦丢失就会被误判为「全新安装」，把功能全关掉。
+        val hasModuleTrace = runCatching {
+            File(MEDIA_DIR).listFiles()?.any { f -> f.name != cfgFile?.name } == true ||
+                File(LEGACY_DIR).isDirectory
+        }.getOrDefault(false)
+        val freshInstall = cfgFile?.isFile != true && !hasModuleTrace
+        var changed = freshInstall
+        if (!freshInstall) {
+            // 升级：文件里缺失的键按「旧版默认」(legacyDefaults) 回填，而非当前 false 默认。
+            // 老用户若在「默认全开」时代从未写过配置（文件缺失、只剩 hook_alive.txt 等运行痕迹），
+            // 也会走到这里，把功能按旧默认恢复，避免升级后功能像全废了一样。
+            (defaults.keys + legacyDefaults.keys).forEach { k ->
+                if (k !in fileKeys) {
+                    cache[k] = legacyDefaults[k] ?: defaults[k] ?: return@forEach
+                    changed = true
+                }
             }
         }
 
@@ -321,10 +398,18 @@ object PublicConfigStore {
             changed = true
         }
 
-        // 一次性迁移：老用户升级后所有功能默认关闭（保留入口与用户后续自定义）
+        // 版本迁移：1.2.63 曾把老用户开关一次性写成 false（version=2）。
+        // 仅在「确认是那次强行清零」时恢复旧默认；此后升级不再改动任何开关值。
         if (cache[KEY_DEFAULTS_VERSION] != DEFAULTS_VERSION) {
-            featureSwitchKeys.forEach { key ->
-                cache[key] = "false"
+            val prev = cache[KEY_DEFAULTS_VERSION]
+            val wipedByLegacyMigration = prev == "2" &&
+                featureSwitchKeys.all { cache[it] != "true" }
+            if (wipedByLegacyMigration) {
+                legacyDefaults.forEach { (k, v) -> cache[k] = v }
+            }
+            // 需求1：1.2.68 起 defaultOnKeys 改为默认开启，老用户升级时覆盖旧默认 false。
+            if (prev == "2" || prev == "3") {
+                defaultOnKeys.forEach { k -> cache[k] = "true" }
             }
             cache[KEY_DEFAULTS_VERSION] = DEFAULTS_VERSION
             changed = true
@@ -381,10 +466,46 @@ object PublicConfigStore {
         }
     }
 
+    /**
+     * 最近一次写配置失败的原因；成功写入后清空。
+     *
+     * 模块 App 没有「所有文件访问权限」时，写微信 media 目录会 EACCES，
+     * 旧实现用 runCatching 静默吞掉，表现为「开关拨了但功能没生效」。
+     */
+    @Volatile
+    var lastWriteError: String? = null
+        private set
+
+    /** 一次性诊断串，打点用：文件是否存在、解析出多少键、几个关键开关、最近一次写失败原因。 */
+    fun debugSummary(): String {
+        val f = configFiles().firstOrNull()
+        val exists = f?.isFile == true
+        return buildString {
+            append("file=")
+            append(if (exists) "${f!!.length()}B" else "MISSING")
+            append(" keys=")
+            append(cache.size)
+            append(" entry=")
+            append(cache["settings_entry_enabled"])
+            append(" edit=")
+            append(cache["edit_message"])
+            append(" revoke=")
+            append(cache["anti_revoke"])
+            append(" defaultsVer=")
+            append(cache[KEY_DEFAULTS_VERSION])
+            append(" writeErr=")
+            append(lastWriteError ?: "none")
+        }
+    }
+
     private fun writeFile(file: File, body: String) {
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(body, Charsets.UTF_8)
+            lastWriteError = null
+        }.onFailure {
+            lastWriteError =
+                "${file.absolutePath} · ${it.javaClass.simpleName}: ${it.message}"
         }
     }
 

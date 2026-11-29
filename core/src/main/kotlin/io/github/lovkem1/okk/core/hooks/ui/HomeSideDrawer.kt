@@ -48,7 +48,7 @@ object HomeSideDrawer {
     private const val OVERLAY_TAG = "achat_home_side_drawer"
     private const val ANIM_MS = 340L
     private const val PANEL_MAX_DP = 300
-    private const val TG_URL = "https://t.me/OKK_YES"
+    private const val TG_URL = "https://t.me/LokkChat"
 
     @Volatile private var hostRef: WeakReference<Activity>? = null
     @Volatile private var overlay: FrameLayout? = null
@@ -72,7 +72,8 @@ object HomeSideDrawer {
     }
 
     // ── 系统手势排除：左缘专属区域，防止系统"返回"手势抢占右滑开抽屉 ──
-    private const val GESTURE_EXCLUDE_DP = 64f
+    // 必须 ≥ onEdgeIntercept 的触发区（88dp），否则触发区外沿会被系统返回手势抢走右滑。
+    private const val GESTURE_EXCLUDE_DP = 100f
     @Volatile private var exclusionApplied = false
     @Volatile private var exclusionActivityRef: WeakReference<Activity>? = null
 
@@ -203,9 +204,9 @@ object HomeSideDrawer {
                 val density = activity.resources.displayMetrics.density
                 val sx = ev.rawX
                 val sy = ev.rawY
-                // 只在屏幕左边缘起手；避开头像/信息列区域（顶部 statusBar+60dp 内放行）
-                if (sx > (72 * density + 0.5f).toInt()) return false
-                if (sy < statusBarHeight(activity) + (60 * density + 0.5f).toInt()) return false
+                // 只在屏幕左边缘起手；避开头像/信息列区域（顶部 statusBar+56dp 内放行）
+                if (sx > (88 * density + 0.5f).toInt()) return false
+                if (sy < statusBarHeight(activity) + (56 * density + 0.5f).toInt()) return false
                 edgeActive = true
                 edgeStarted = false
                 edgeStartX = sx

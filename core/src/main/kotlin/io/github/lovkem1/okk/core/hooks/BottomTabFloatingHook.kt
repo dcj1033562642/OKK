@@ -16,7 +16,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.lovkem1.okk.core.compat.DexKitSupport
-import io.github.lovkem1.okk.core.hooks.ui.HomeSideDrawer
 import io.github.lovkem1.okk.core.hooks.ui.wekit.WkFloatingBarView
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -38,7 +37,6 @@ object BottomTabFloatingHook {
     private const val TAG = "OKK-FloatTab"
     private const val MAIN_TAB_UI = "com.tencent.mm.ui.MainTabUI"
     private const val BOTTOM_TAB = "com.tencent.mm.ui.LauncherUIBottomTabView"
-    private const val WX_VIEW_PAGER = "com.tencent.mm.ui.mogic.WxViewPager"
     private const val DOUBLE_TAP_MS = 300L
     private const val TAG_FLOAT_BAR = 0x7E0F1001
 
@@ -538,50 +536,6 @@ object BottomTabFloatingHook {
 
     private fun hookScrollHide(classLoader: ClassLoader) {
         // 已彻底移除 AbsListView.onScrollChanged 全局 Hook，消除微信全应用界面卡顿与滑动高延迟
-    }
-
-    private fun hookWxViewPager(classLoader: ClassLoader) {
-        val vpClazz = runCatching {
-            XposedHelpers.findClass(WX_VIEW_PAGER, classLoader)
-        }.getOrNull() ?: return
-
-        runCatching {
-            XposedBridge.hookAllMethods(
-                vpClazz, "onInterceptTouchEvent",
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        if (!hideBarEnabled()) return
-                        val vp = param.thisObject as? View ?: return
-                        val act = findActivityFrom(vp.context) ?: launcherUiRef?.get() ?: return
-                        val actName = act.javaClass.name
-                        if (!actName.contains("LauncherUI") && !actName.contains("MainTabUI")) return
-                        val ev = param.args.getOrNull(0) as? MotionEvent ?: return
-                        if (HomeSideDrawer.onEdgeIntercept(act, ev)) {
-                            return
-                        }
-                        param.result = false
-                    }
-                }
-            )
-            XposedBridge.hookAllMethods(
-                vpClazz, "onTouchEvent",
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        if (!hideBarEnabled()) return
-                        val vp = param.thisObject as? View ?: return
-                        val act = findActivityFrom(vp.context) ?: launcherUiRef?.get() ?: return
-                        val actName = act.javaClass.name
-                        if (!actName.contains("LauncherUI") && !actName.contains("MainTabUI")) return
-                        val ev = param.args.getOrNull(0) as? MotionEvent ?: return
-                        if (HomeSideDrawer.onEdgeTouch(act, ev)) {
-                            param.result = true
-                            return
-                        }
-                        param.result = false
-                    }
-                }
-            )
-        }
     }
 
     private fun findActivityFrom(target: Any?): Activity? {

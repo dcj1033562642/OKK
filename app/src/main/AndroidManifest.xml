@@ -5,6 +5,23 @@
     <!-- miuix-blur 声明 minSdk 33，我们用 RenderEffect 已运行时降级，强制合入 -->
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
+    <!--
+      跨进程配置中转目录是 /storage/emulated/0/Android/media/com.tencent.mm/OKK，
+      它位于微信包名下的 media 目录。targetSdk 30+ 的分区存储下，模块 App
+      （io.github.lovkem1.okk）读写该目录必须持有「所有文件访问权限」，
+      否则写入会 EACCES 被静默丢弃，导致设置页开关全部不生效。
+      注意：必须同时声明 MANAGE_EXTERNAL_STORAGE，系统设置页才会出现可授权项。
+    -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
     <application
         android:allowBackup="false"
         android:label="@string/app_name"

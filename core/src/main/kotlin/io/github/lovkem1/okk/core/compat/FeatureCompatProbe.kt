@@ -125,9 +125,9 @@ object FeatureCompatProbe {
             val fixed = if (r.title.isBlank() || r.title == "?") {
                 r.copy(title = titleHint)
             } else r
-            xlog("\${fixed.level} \${fixed.id} \${fixed.detail}")
+            xlog("${fixed.level} ${fixed.id} ${fixed.detail}")
             ModuleLog.i(
-                "适配 \${i + 1}/\$total \${fixed.title}: \${fixed.level.name} · \${fixed.detail}"
+                "适配 ${i + 1}/$total ${fixed.title}: ${fixed.level.name} · ${fixed.detail}"
             )
             out += fixed
             onResult?.invoke(i + 1, fixed)

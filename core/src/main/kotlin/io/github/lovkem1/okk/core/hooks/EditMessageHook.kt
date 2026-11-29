@@ -222,21 +222,31 @@ object EditMessageHook {
         synchronized(dbIdentitySeen) {
             if (dbCaptureFull) return
             if (dbIdentitySeen.contains(db)) return
-            if (dbList.any { it === db }) {
+            // 只捕获消息库（EnMicroMsg.db）：rawQuery/query 捕获的前几个连接常是联系人/收藏等其它库，
+            // 它们没有 message 表，直接 update 会抛 no such table。
+            val path = readDbPath(db)
+            if (path.isNullOrEmpty() || !path.contains("EnMicroMsg")) {
                 dbIdentitySeen.add(db)
                 return
             }
-            if (dbClassUpdateCache.computeIfAbsent(db.javaClass) { hasDbUpdateClass(it) } != true) return
             dbIdentitySeen.add(db)
+            if (dbList.any { it === db }) return
+            if (dbClassUpdateCache.computeIfAbsent(db.javaClass) { hasDbUpdateClass(it) } != true) return
             if (dbList.size >= 4) {
                 dbCaptureFull = true
                 return
             }
+            dbList.add(db)
+            xlog("remember msg db path=$path total=${dbList.size}")
         }
-        dbList.add(db)
         if (dbList.size >= 4) dbCaptureFull = true
-        if (dbList.size <= 2) xlog("remember db=${db.javaClass.name} total=${dbList.size}")
     }
+
+    private fun readDbPath(db: Any): String? = runCatching {
+        db.javaClass.methods.firstOrNull {
+            it.name == "getPath" && it.parameterTypes.isEmpty() && it.returnType == String::class.java
+        }?.apply { isAccessible = true }?.invoke(db) as? String
+    }.getOrNull()
 
     private fun hasDbUpdateClass(clazz: Class<*>): Boolean {
         return clazz.methods.any {
@@ -1006,10 +1016,10 @@ object EditMessageHook {
                     val rawEdited = rawContentWithEditedBody(originalRaw, newText)
                     val objectApplied = ref.message.get()?.let { writeMessageContent(it, rawEdited) } == true
                     val dbRows = updateMessageContentInDb(ref.msgId, rawEdited)
-                    applyEditedVisual(ref, tv, originalBody, newText)
+                    val visualCount = applyEditedVisual(ref, tv, originalBody, newText)
                     tv.post { applyEditedVisual(ref, tv, originalBody, newText) }
                     Toast.makeText(ctx, "已保存本地修改", Toast.LENGTH_SHORT).show()
-                    xlog("edited msgId=${ref.msgId} objectApplied=$objectApplied dbRows=$dbRows")
+                    xlog("edited msgId=${ref.msgId} objectApplied=$objectApplied dbRows=$dbRows visual=$visualCount")
                 }
             }
         }
@@ -1273,7 +1283,8 @@ object EditMessageHook {
             method.invoke(db, sql, args)
             true
         }.getOrElse {
-            xlog("db execSQL fail ${db.javaClass.name}: ${it.message}")
+            val c = it.cause ?: it
+            xlog("db execSQL fail ${db.javaClass.name}: ${c.javaClass.simpleName}/${c.message}")
             false
         }
     }
@@ -1309,7 +1320,8 @@ object EditMessageHook {
                 }
             }
         }.onFailure {
-            xlog("db update fail ${db.javaClass.name}.${method.name}: ${it.message}")
+            val c = it.cause ?: it
+            xlog("db update fail ${db.javaClass.name}.${method.name}: ${c.javaClass.simpleName}/${c.message}")
         }.getOrNull()
         return (result as? Number)?.toInt() ?: 0
     }

@@ -6,6 +6,7 @@ import android.util.Log
 import io.github.lovkem1.okk.core.compat.CompatReportStore
 import io.github.lovkem1.okk.core.compat.WeChatVersion
 import io.github.lovkem1.okk.core.hooks.ModuleLog
+import io.github.lovkem1.okk.core.hooks.PublicConfigStore
 import io.github.lovkem1.okk.core.startup.FeatureHookRegistry
 import io.github.lovkem1.okk.core.startup.WeChatProcessPolicy
 import de.robv.android.xposed.IXposedHookLoadPackage
@@ -166,6 +167,12 @@ object HookInstaller {
 
         val appContext = context.applicationContext ?: context
         xlog("install core hooks via $reason")
+        // 配置初始化必须在微信进程内跑：微信对自己的 media 目录有天然写权限，
+        // 不依赖模块 App 的「所有文件访问权限」。调用点放在 writeAlive 之前，
+        // 否则本次启动写出的 hook_alive.txt 会把「全新安装」误判成「升级」。
+        runCatching { PublicConfigStore.ensureDefaults(appContext) }
+            .onFailure { xlog("config init failed: ${it.javaClass.simpleName}: ${it.message}") }
+        xlog("config " + runCatching { PublicConfigStore.debugSummary() }.getOrElse { "summary failed: ${it.message}" })
         writeAlive(reason)
         FeatureHookRegistry.clear()
         runCatching { ModuleLog.bootstrap() }
