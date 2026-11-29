@@ -29,6 +29,12 @@ object DownloadRedirectHook {
     @Volatile
     private var pendingTreeUriValue: String? = null
 
+    /** 最近一次真正搬运成功的时间/落地路径；Toast 只在这个时候改写，避免「提示成功但文件没搬」 */
+    @Volatile
+    private var lastRedirectAt = 0L
+    @Volatile
+    private var lastRedirectPath = ""
+
     fun setPendingTreeUri(uri: String) {
         pendingTreeUriValue = uri
     }
@@ -131,8 +137,12 @@ object DownloadRedirectHook {
             msg.contains("文件")
 
         if (isFileSaveToast && (msg.contains("保存") || msg.contains("下载") || msg.contains("Download"))) {
-            val dir = saveDir()
-            return "已保存到: $dir"
+            // 只有「本次真的搬走了文件」才改写提示。否则就是把微信默认路径伪装成配置路径，
+            // 用户以为生效、实际文件还在原地——这是之前「重定向失效但提示成功」的直接原因。
+            val at = lastRedirectAt
+            val path = lastRedirectPath
+            if (at <= 0L || path.isBlank() || android.os.SystemClock.elapsedRealtime() - at > 10_000L) return null
+            return "已保存到: $path"
         }
         return null
     }
@@ -182,48 +192,34 @@ object DownloadRedirectHook {
                         val ctx = param.args.getOrNull(0) as? Context ?: return
                         val src = param.args.getOrNull(1) as? String ?: return
                         val dest = param.args.getOrNull(2) as? String ?: return
+                        val srcFile = File(src)
+                        val fileName = File(dest).name
+
+                        // 入口命中日志：用来确认该版本保存是否仍走这里（之前只有安装日志，无法判断）
+                        xlog("entry hit file=$fileName dest=$dest tree=${saveTreeUri().take(20)}")
+
+                        if (!srcFile.isFile) {
+                            xlog("source missing: $src")
+                            return
+                        }
 
                         val treeUriStr = saveTreeUri()
-                        if (treeUriStr.isBlank()) {
-                            xlog("No tree URI configured, falling back to original logic.")
+                        val savedPath = if (treeUriStr.isNotBlank()) {
+                            copyViaSaf(ctx, srcFile, Uri.parse(treeUriStr), fileName)
+                        } else {
+                            copyToDir(ctx, srcFile, fileName)
+                        }
+
+                        if (savedPath.isNullOrBlank()) {
+                            // 搬运失败：放行微信原逻辑，Toast 也保持原文，不制造「假成功」
+                            xlog("redirect failed -> fallback original")
                             return
                         }
-
-                        val treeUri = Uri.parse(treeUriStr)
-                        val fileName = File(dest).name
-                        xlog("Attempting SAF copy: $src -> $treeUri / $fileName")
-
-                        val srcFile = File(src)
-                        if (!srcFile.exists()) {
-                            xlog("Source file does not exist: $src")
-                            return
-                        }
-
-                        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
-                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
-
-                        // 在该目录下创建新文件，系统会自动处理重名并加 (1) 后缀
-                        val newFileUri = DocumentsContract.createDocument(
-                            ctx.contentResolver, 
-                            docUri, 
-                            "*/*", 
-                            fileName
-                        )
-
-                        if (newFileUri == null) {
-                            xlog("Failed to create document in SAF directory")
-                            return
-                        }
-
-                        ctx.contentResolver.openOutputStream(newFileUri)?.use { outStream ->
-                            srcFile.inputStream().use { inStream ->
-                                inStream.copyTo(outStream)
-                            }
-                        }
-
-                        xlog("SAF copy successful! Saved to $newFileUri")
-                        param.result = true // 拦截原方法，告知保存成功
-                    }.onFailure { xlog("SAF copy hook failed: ${it.stackTraceToString()}") }
+                        lastRedirectAt = android.os.SystemClock.elapsedRealtime()
+                        lastRedirectPath = savedPath
+                        param.result = true
+                        xlog("redirect ok -> $savedPath")
+                    }.onFailure { xlog("redirect hook fail: ${it.stackTraceToString()}") }
                 }
             })
             xlog("hooked ScopedStorageUtil.c ${clazz.name}.${m.name}")
@@ -237,6 +233,87 @@ object DownloadRedirectHook {
     /** 第 4 个参数是 SAF 的 Uri；个别版本可能声明为其子类，按 isAssignableFrom 判断 */
     private fun candidateIsUri(t: Class<*>?): Boolean =
         t != null && Uri::class.java.isAssignableFrom(t)
+
+    // ── 实际搬运（无 SAF 授权也必须有路径，否则「重定向」等于没做） ──────────────
+
+    /** SAF 目录复制（用户授权过 tree uri 时），返回落地路径 */
+    private fun copyViaSaf(ctx: Context, src: File, treeUri: Uri, fileName: String): String? = runCatching {
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+        val newFileUri = DocumentsContract.createDocument(ctx.contentResolver, docUri, "*/*", fileName)
+            ?: run {
+                xlog("SAF createDocument null")
+                return@runCatching null
+            }
+        ctx.contentResolver.openOutputStream(newFileUri)?.use { out ->
+            src.inputStream().use { it.copyTo(out) }
+        } ?: return@runCatching null
+        formatTreeUriToPath(treeUri.toString()).trimEnd('/') + "/" + fileName
+    }.getOrElse {
+        xlog("SAF copy fail: ${it.javaClass.simpleName}/${it.message}")
+        null
+    }
+
+    /**
+     * 直接复制到设置目录。默认目录在微信自己的 media 目录下（微信进程有写权限），
+     * 自定义公共目录可能 EACCES，退回 MediaStore 落到公共 Download 下。
+     */
+    private fun copyToDir(ctx: Context, src: File, fileName: String): String? {
+        val dir = saveDir()
+        runCatching {
+            val target = File(dir, fileName)
+            target.parentFile?.mkdirs()
+            src.inputStream().use { i -> target.outputStream().use { o -> i.copyTo(o) } }
+            if (target.length() > 0L) return target.absolutePath
+        }.onFailure { xlog("direct copy fail $dir: ${it.javaClass.simpleName}/${it.message}") }
+
+        return runCatching { copyViaMediaStore(ctx, src, fileName, dir) }
+            .getOrElse {
+                xlog("mediastore copy fail: ${it.javaClass.simpleName}/${it.message}")
+                null
+            }
+    }
+
+    /** MediaStore 插入公共下载目录（Android 10+ 免存储权限），返回展示路径 */
+    private fun copyViaMediaStore(ctx: Context, src: File, fileName: String, dir: String): String? {
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        val rel = mediaRelativePath(dir)
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeOf(fileName))
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, rel)
+            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = ctx.contentResolver.insert(COLLECTION(), values) ?: return null
+        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+            src.inputStream().use { it.copyTo(out) }
+        } ?: return null
+        values.clear()
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+        runCatching { ctx.contentResolver.update(uri, values, null, null) }
+        return "/storage/emulated/0/" + rel.trim('/') + "/" + fileName
+    }
+
+    @android.annotation.SuppressLint("NewApi")
+    private fun COLLECTION(): Uri =
+        android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+    /** 配置目录 → MediaStore RELATIVE_PATH；非标准根目录时落到 Download/<末级目录>/ */
+    private fun mediaRelativePath(dir: String): String {
+        val d = dir.trim()
+            .removePrefix("/storage/emulated/0/")
+            .removePrefix("/sdcard/")
+            .trim('/')
+        val first = d.substringBefore('/')
+        val allowed = setOf("Download", "Documents", "Movies", "Pictures", "Music")
+        return if (first in allowed) "$d/" else "Download/${d.substringAfter('/', "OKK")}/"
+    }
+
+    private fun mimeOf(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "application/octet-stream"
+    }
 
     // ── 配置 ─────────────────────────────────────────────────────────────────
 

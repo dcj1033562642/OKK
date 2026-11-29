@@ -385,6 +385,7 @@ object ThemeWallpaperController {
             clearLauncherDecorWallpaper(activity)
             clearLauncherContainerWallpaper(activity)
             clearPageWallpapers(activity)
+            removeUnderlyingWallpapers(activity)
             hideOverlay(activity)
             return false
         }
@@ -410,6 +411,7 @@ object ThemeWallpaperController {
             clearLauncherDecorWallpaper(activity)
             clearLauncherContainerWallpaper(activity)
             clearPageWallpapers(activity)
+            removeUnderlyingWallpapers(activity)
             hideOverlay(activity)
             return false
         }
@@ -450,6 +452,13 @@ object ThemeWallpaperController {
             clearSpecificLauncherBackgrounds(decor, 0)
             scheduleSpecificClear(decor)
 
+            // 6. 容器级底层壁纸：decor/window 背景只解决「最底层」，
+            //    而微信首页容器（MainUIView / FrostedContentView / MMWeUIBounceView）
+            //    自带不透明背景会把壁纸整块盖住——必须在容器 index0 插一层 ImageView。
+            //    这条路径之前是死代码（无调用点），是「已应用 N 处但看不到壁纸」的根因。
+            runCatching { installUnderlyingWallpapers(decor, bmp, pathKey) }
+                .onFailure { xlog("underlying install fail: ${it.message}") }
+
             true
         } catch (t: Throwable) {
             xlog("apply fail: ${t.message}")
@@ -483,7 +492,20 @@ object ThemeWallpaperController {
 
     private fun clearSpecificLauncherBackgrounds(view: View, depth: Int) {
         if (depth > 14) return
-        if (view !is ViewGroup) return
+        if (!(view is ViewGroup)) {
+            // 全屏不透明 scrim：微信首页用普通 View + ColorDrawable 铺底，会整块盖住壁纸。
+            // 只清「面积接近父容器」的纯色层，分隔线（高 1~2dp）等细碎元素不动。
+            if (view.javaClass == View::class.java && !isProtectedRow(view)) {
+                val bg = view.background
+                val parentW = (view.parent as? View)?.width ?: 0
+                if (bg is ColorDrawable && bg.color != Color.TRANSPARENT && parentW > 0 &&
+                    view.width >= parentW * 0.8f && view.height >= (parentW * 0.5f)
+                ) {
+                    view.background = null
+                }
+            }
+            return
+        }
         if (isProtectedRow(view) || view.tag == PAGE_BG_TAG) return
         
         val name = view.javaClass.simpleName
@@ -553,7 +575,10 @@ object ThemeWallpaperController {
         }
         visit(root, 0)
         if (containers.isEmpty()) containers += fallbacks
-        if (containers.isEmpty()) return false
+        if (containers.isEmpty()) {
+            xlog("underlying skip: no container (MainUI/Frosted/Bounce) found")
+            return false
+        }
         val alpha = ThemeWallpaperConfig.clampAlpha(ThemeWallpaperConfig.alpha())
         val key = "$pathKey:${ThemeWallpaperConfig.formatAlpha(alpha)}"
         var installed = 0

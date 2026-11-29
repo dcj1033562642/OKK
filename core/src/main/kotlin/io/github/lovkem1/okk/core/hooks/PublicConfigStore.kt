@@ -32,7 +32,7 @@ object PublicConfigStore {
 
     /** 配置默认值版本：用于识别 1.2.63 那次「一次性强制关闭」把老用户配置清零的情况。 */
     private const val KEY_DEFAULTS_VERSION = "feature_defaults_version"
-    private const val DEFAULTS_VERSION = "4"
+    private const val DEFAULTS_VERSION = "5"
 
     /**
      * 1.2.63 之前各功能开关的默认值（只列与当前默认不同的项）。
@@ -411,6 +411,8 @@ object PublicConfigStore {
             if (prev == "2" || prev == "3") {
                 defaultOnKeys.forEach { k -> cache[k] = "true" }
             }
+            // v4 → v5：只升版本号，不再翻转任何开关，老用户配置原样保留；
+            // 全新安装走 freshInstall 分支，仍然按 defaults（7 项默认开启）。
             cache[KEY_DEFAULTS_VERSION] = DEFAULTS_VERSION
             changed = true
         }

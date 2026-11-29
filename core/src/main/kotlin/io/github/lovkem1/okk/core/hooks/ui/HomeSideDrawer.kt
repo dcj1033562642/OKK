@@ -72,9 +72,13 @@ object HomeSideDrawer {
     }
 
     // ── 系统手势排除：左缘专属区域，防止系统"返回"手势抢占右滑开抽屉 ──
-    // 必须 ≥ onEdgeIntercept 的触发区（88dp），否则触发区外沿会被系统返回手势抢走右滑。
-    private const val GESTURE_EXCLUDE_DP = 100f
+    // 实测 100dp 全高矩形在部分 ROM 上会被系统整条丢弃（右滑完全唤不出），
+    // 这里回退到 80dp / 触发区 72dp 这组已验证可用的数值；且用读回校验代替猜测。
+    private const val GESTURE_EXCLUDE_DP = 80f
     @Volatile private var exclusionApplied = false
+    /** 最近一次设置的手势排除区是否被系统真正采纳（读回校验结果） */
+    @Volatile var exclusionVerified = false
+        private set
     @Volatile private var exclusionActivityRef: WeakReference<Activity>? = null
 
     private val exclusionLayoutListener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -89,7 +93,15 @@ object HomeSideDrawer {
             if (w <= 0 || h <= 0) return
             val density = decor.resources.displayMetrics.density
             val excludeW = (GESTURE_EXCLUDE_DP * density).toInt().coerceIn(1, w)
-            decor.setSystemGestureExclusionRects(listOf(android.graphics.Rect(0, 0, excludeW, h)))
+            val rect = android.graphics.Rect(0, 0, excludeW, h)
+            decor.setSystemGestureExclusionRects(listOf(rect))
+            // 读回校验：系统拒绝/裁剪时回读值与设置值不一致，这是唯一能证伪的手段
+            val back = runCatching { decor.systemGestureExclusionRects }.getOrNull()
+            val applied = back?.any { it.left == 0 && it.top == 0 && it.right >= excludeW && it.bottom >= h } == true
+            if (!applied) {
+                xlog("gesture exclude REJECTED set=${rect.right}x${rect.bottom} back=${back?.joinToString { "${it.right}x${it.bottom}" }}")
+            }
+            exclusionVerified = applied
         }
     }
 
@@ -118,6 +130,8 @@ object HomeSideDrawer {
 
     private fun xlog(msg: String) {
         runCatching { android.util.Log.i("OKK-SideDrawer", msg) }
+        // 同时写 Xposed 日志：纯 Log.i 不会进 LSPosed 日志包，出问题时等于黑盒
+        runCatching { de.robv.android.xposed.XposedBridge.log("[OKK-SideDrawer] $msg") }
     }
 
     fun configure(
@@ -204,13 +218,19 @@ object HomeSideDrawer {
                 val density = activity.resources.displayMetrics.density
                 val sx = ev.rawX
                 val sy = ev.rawY
-                // 只在屏幕左边缘起手；避开头像/信息列区域（顶部 statusBar+56dp 内放行）
-                if (sx > (88 * density + 0.5f).toInt()) return false
-                if (sy < statusBarHeight(activity) + (56 * density + 0.5f).toInt()) return false
+                // 只在屏幕左边缘起手；避开头像/信息列区域（顶部 statusBar+60dp 内放行）
+                val maxX = (72 * density + 0.5f).toInt()
+                val minY = statusBarHeight(activity) + (60 * density + 0.5f).toInt()
+                if (sx > maxX || sy < minY) {
+                    // 只记「贴左缘但被纵坐标挡掉」的情况，避免满屏点击刷日志
+                    if (sx <= maxX) xlog("edge DOWN rejected by y: sx=${sx.toInt()} sy=${sy.toInt()} minY=$minY")
+                    return false
+                }
                 edgeActive = true
                 edgeStarted = false
                 edgeStartX = sx
                 edgeStartY = sy
+                xlog("edge DOWN armed sx=${sx.toInt()} sy=${sy.toInt()} maxX=$maxX excludeOk=$exclusionVerified")
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
@@ -221,6 +241,7 @@ object HomeSideDrawer {
                 val slop = (12 * density + 0.5f).toInt().toFloat()
                 // 水平明显（dx 超过 slop 且 dx > dy）即开始跟手
                 if (Math.abs(dx) > slop && Math.abs(dx) > dy) {
+                    if (!edgeStarted) xlog("edge MOVE intercept dx=${dx.toInt()} dy=${dy.toInt()}")
                     edgeStarted = true
                     return true
                 }

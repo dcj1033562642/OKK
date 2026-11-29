@@ -353,7 +353,9 @@ object HomeAvatarHook {
         val vp = runCatching { findViewPagerField(tabUi) }.getOrNull() ?: return
         val vpClazz = vp.javaClass
         runCatching {
-            XposedBridge.hookAllMethods(
+            // hookAllMethods 只匹配该类「自己声明」的方法：若 CustomViewPager 未重写而是继承
+            // ViewPager，这里会挂 0 个方法却毫无异常——必须校验返回值，否则就是假成功。
+            val interceptHooks = XposedBridge.hookAllMethods(
                 vpClazz, "onInterceptTouchEvent",
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
@@ -385,8 +387,13 @@ object HomeAvatarHook {
                     }
                 }
             )
+            if (interceptHooks.isEmpty()) {
+                // 没挂到任何方法：说明边缘右滑永远不会被我们接管，直接报出来
+                xlog("edge swipe hook MISS: $vpClazz 未声明 onInterceptTouchEvent（继承自父类）")
+                return
+            }
             vpHooked = true
-            xlog("hooked tab ViewPager $vpClazz edge intercept+touch")
+            xlog("hooked tab ViewPager $vpClazz edge intercept+touch count=${interceptHooks.size}")
         }.onFailure { xlog("hookTabViewPagerSwipe fail: ${it.message}") }
     }
 

@@ -26,8 +26,15 @@ class WeChatVersionTest {
     @Test
     fun primaryRange_excludes_outside() {
         assertFalse(WeChatVersion("8.0.60", 1, WeChatVersion.Channel.CN).inPrimaryRange)
-        assertFalse(WeChatVersion("8.0.80", 1, WeChatVersion.Channel.CN).inPrimaryRange)
+        assertFalse(WeChatVersion("8.0.81", 1, WeChatVersion.Channel.CN).inPrimaryRange)
         assertFalse(WeChatVersion("7.0.22", 1, WeChatVersion.Channel.CN).inPrimaryRange)
+    }
+
+    @Test
+    fun primaryRange_includes_80() {
+        val v = WeChatVersion("8.0.80", 3220L, WeChatVersion.Channel.CN)
+        assertTrue(v.inPrimaryRange)
+        assertEquals("主适配", v.supportLabel)
     }
 
     @Test

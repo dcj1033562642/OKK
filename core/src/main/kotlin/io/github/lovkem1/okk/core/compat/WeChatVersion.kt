@@ -16,6 +16,7 @@ import de.robv.android.xposed.XposedBridge
  * - cn74    8.0.74 / 3120
  * - cn76    8.0.76 / 3140
  * - cn79    8.0.79 / (定制版目标版本，走 dex 特征兜底识别渠道)
+ * - cn80    8.0.80 / 3220（实测无 billing 特征，16 进制版本号段延续）
  */
 data class WeChatVersion(
     val versionName: String,
@@ -36,7 +37,7 @@ data class WeChatVersion(
         patch = p.third
     }
 
-    /** 主适配区间：8.0.69 ～ 8.0.79（含国服 / Play） */
+    /** 主适配区间：8.0.69 ～ 8.0.80（含国服 / Play） */
     val inPrimaryRange: Boolean
         get() = major == 8 && minor == 0 && patch in MIN_PATCH..MAX_PATCH
 
@@ -53,8 +54,8 @@ data class WeChatVersion(
 
     companion object {
         const val MIN_PATCH = 69
-        const val MAX_PATCH = 79
-        const val PRIMARY_RANGE_LABEL = "微信 8.0.69–8.0.79（国服 / Play）"
+        const val MAX_PATCH = 80
+        const val PRIMARY_RANGE_LABEL = "微信 8.0.69–8.0.80（国服 / Play）"
 
         private const val TAG = "OKK-WxVer"
 
@@ -147,7 +148,7 @@ data class WeChatVersion(
             // 2) 精确映射表：已知国服 / Play 的 versionCode（尾数不规律，必须精确匹配）
             when (code) {
                 // 国服
-                3060L, 3100L, 3120L, 3140L, 3141L -> return Channel.CN
+                3060L, 3100L, 3120L, 3140L, 3141L, 3220L -> return Channel.CN
                 // Google Play
                 3022L, 3083L, 3084L -> return Channel.PLAY
             }
