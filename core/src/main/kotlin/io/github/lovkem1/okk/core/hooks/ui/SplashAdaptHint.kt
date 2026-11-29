@@ -58,6 +58,7 @@ object SplashAdaptHint {
 
     /** 每次 LauncherUI 显示时调用；同一 Activity 只贴一次，重复调用无副作用 */
     fun maybeShow(activity: Activity) {
+        if (!io.github.lovkem1.okk.core.compat.FeatureSuspend.SPLASH_HINT_ENABLED) return
         if (!activity.javaClass.name.contains("LauncherUI")) return
         // 没有暂不适配的功能就不打扰用户
         if (io.github.lovkem1.okk.core.compat.FeatureSuspend.KEYS.isEmpty()) return

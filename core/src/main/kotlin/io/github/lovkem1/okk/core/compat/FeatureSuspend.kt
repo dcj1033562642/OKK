@@ -16,6 +16,12 @@ object FeatureSuspend {
     /** 状态页 / 首屏加载时的辅助说明 */
     const val LOADING_HINT = "功能适配中"
 
+    /**
+     * 是否在启动页展示「功能适配中」浮层。
+     * 用户要求先关掉：默认 false；需要时改回 true 即可，浮层实现仍在 SplashAdaptHint。
+     */
+    const val SPLASH_HINT_ENABLED = false
+
     val KEYS: Set<String> = setOf(
         "theme_wallpaper_enabled",
         "download_redirect_enabled"

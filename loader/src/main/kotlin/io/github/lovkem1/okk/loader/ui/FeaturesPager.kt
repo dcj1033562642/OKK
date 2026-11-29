@@ -2403,12 +2403,12 @@ fun ScriptCategoryDetailScreen(onBack: () -> Unit) {
 
 // ── 单条功能开关（对齐 wcx FeatureRow：SwitchPreference + 齿轮图标 + hasConfig 点击配置）──
 
-// ── 暂不适配功能行：置灰 + 点击弹提示 ──
+// ── 暂不适配功能行：置灰 + 点击弹提示（统一走 ConfigDialog 风格）──
 @Composable
 fun SuspendedFeatureRow(feat: FeatureDescriptor) {
-    val ctx = LocalContext.current
+    var showTip by remember(feat.key) { mutableStateOf(false) }
     BasicComponent(
-        onClick = { showSuspendDialog(ctx) },
+        onClick = { showTip = true },
         endActions = {
             Text(
                 text = "暂不适配",
@@ -2434,18 +2434,21 @@ fun SuspendedFeatureRow(feat: FeatureDescriptor) {
             color = BasicComponentDefaults.summaryColor().color.copy(alpha = 0.45f),
         )
     }
-}
 
-private fun showSuspendDialog(ctx: android.content.Context) {
-    val hint = io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT
-    runCatching {
-        android.app.AlertDialog.Builder(ctx)
-            .setTitle("暂不适配")
-            .setMessage(hint)
-            .setPositiveButton("好", null)
-            .show()
-    }.onFailure {
-        Toast.makeText(ctx, hint, Toast.LENGTH_SHORT).show()
+    if (showTip) {
+        ConfigDialog(title = "暂不适配", onDismiss = { showTip = false }) {
+            Text(
+                text = io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT,
+                fontSize = 15.sp,
+                color = MiuixTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "「${feat.title}」正在适配微信 8.0.80，恢复后这里会自动变回可开关。",
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
+        }
     }
 }
 
