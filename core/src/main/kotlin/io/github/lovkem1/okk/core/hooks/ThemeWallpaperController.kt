@@ -397,15 +397,9 @@ object ThemeWallpaperController {
             clearPageWallpapers(activity)
             return false
         }
-        // 聊天页完全不注入主题壁纸。否则容易破坏聊天列表/输入栏层级。
-        if (activity.javaClass.name.contains("LauncherUI") && isChattingForeground(activity)) {
-            hideOverlay(activity)
-            removeUnderlyingWallpapers(activity)
-            clearLauncherDecorWallpaper(activity)
-            clearLauncherContainerWallpaper(activity)
-            clearPageWallpapers(activity)
-            return false
-        }
+        // 聊天页也注入壁纸：范围收窄到 ChattingUILayout 一个容器，并且只清列表外壳背景，
+        // 不动气泡/输入栏层级，避免破坏聊天界面。
+        val inChat = activity.javaClass.name.contains("LauncherUI") && isChattingForeground(activity)
         val bmp = ThemeWallpaperConfig.bitmap()
         if (bmp == null || bmp.isRecycled) {
             clearLauncherDecorWallpaper(activity)
@@ -456,7 +450,7 @@ object ThemeWallpaperController {
             //    而微信首页容器（MainUIView / FrostedContentView / MMWeUIBounceView）
             //    自带不透明背景会把壁纸整块盖住——必须在容器 index0 插一层 ImageView。
             //    这条路径之前是死代码（无调用点），是「已应用 N 处但看不到壁纸」的根因。
-            runCatching { installUnderlyingWallpapers(decor, bmp, pathKey) }
+            runCatching { installUnderlyingWallpapers(decor, bmp, pathKey, inChat) }
                 .onFailure { xlog("underlying install fail: ${it.message}") }
 
             true
@@ -551,22 +545,26 @@ object ThemeWallpaperController {
         }
     }
 
-    private fun installUnderlyingWallpapers(root: ViewGroup, bmp: Bitmap, pathKey: String): Boolean {
+    private fun installUnderlyingWallpapers(
+        root: ViewGroup,
+        bmp: Bitmap,
+        pathKey: String,
+        inChat: Boolean = false
+    ): Boolean {
+        // 先清掉上一轮可能插在其它容器里的图层：多层容器尺寸不一致正是「壁纸只铺半边」的原因
+        removeUnderlyingFrom(root)
+
         val containers = ArrayList<ViewGroup>()
-        val fallbacks = ArrayList<ViewGroup>()
         fun visit(view: View, depth: Int) {
             if (depth > 16 || view !is ViewGroup) return
             val name = view.javaClass.name
-            if (name.contains("ChattingUILayout") || name.contains("chatting", ignoreCase = true)) {
-                return
+            if (!inChat && name.contains("chatting", ignoreCase = true)) return
+            val hit = when {
+                inChat -> name.contains("ChattingUILayout") || name.contains("ChattingUI")
+                else -> name.contains("MainUIView") || name.contains("MMWeUIBounceView") ||
+                    name.contains("FrostedContentView")
             }
-            if (name.contains("MainUIView")) {
-                containers += view
-            } else if (name.contains("MMWeUIBounceView")) {
-                containers += view
-            } else if (name.contains("FrostedContentView")) {
-                containers += view
-            }
+            if (hit && view.width > 0 && view.height > 0) containers += view
             val n = view.childCount.coerceAtMost(80)
             for (i in 0 until n) {
                 val child = view.getChildAt(i)
@@ -574,51 +572,57 @@ object ThemeWallpaperController {
             }
         }
         visit(root, 0)
-        if (containers.isEmpty()) containers += fallbacks
         if (containers.isEmpty()) {
-            xlog("underlying skip: no container (MainUI/Frosted/Bounce) found")
+            xlog("underlying skip: no container inChat=$inChat")
+            return false
+        }
+        // 只铺面积最大的那个容器，保证 MATCH_PARENT 铺满整屏
+        val container = containers.maxByOrNull { it.width.toLong() * it.height } ?: return false
+        if (root.width > 0 && container.width < root.width * 0.8f) {
+            xlog("underlying skip: container too narrow ${container.width}/${root.width}")
             return false
         }
         val alpha = ThemeWallpaperConfig.clampAlpha(ThemeWallpaperConfig.alpha())
         val key = "$pathKey:${ThemeWallpaperConfig.formatAlpha(alpha)}"
-        var installed = 0
-        for (container in containers.distinct()) {
-            val wallpaper = findUnderlyingWallpaper(container) ?: ImageView(container.context).apply {
-                tag = UNDER_WALLPAPER_TAG
-                setTag(TAG_UNDER_WALLPAPER, true)
-                isClickable = false
-                isFocusable = false
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                container.addView(this, 0)
-            }
-            if (wallpaper.getTag(TAG_PATH) != key) {
-                wallpaper.setImageBitmap(bmp)
-                wallpaper.imageAlpha = (alpha * 255f).toInt().coerceIn(1, 255)
-                wallpaper.setTag(TAG_PATH, key)
-            }
-            wallpaper.visibility = View.VISIBLE
-            if (container.indexOfChild(wallpaper) != 0) {
-                container.removeView(wallpaper)
-                container.addView(wallpaper, 0, wallpaper.layoutParams)
-            }
-            // 一次性定向清理：只清容器自身与盖在 index0 壁纸之上的列表/滚动外壳背景。
-            // 不做父链回溯、不做全树递归、不用持续 OnPreDraw，避免冷启动卡顿与闪退。
-            clearUnderlyingBlocking(container)
-            container.invalidate()
-            installed++
+        val wallpaper = ImageView(container.context).apply {
+            tag = UNDER_WALLPAPER_TAG
+            setTag(TAG_UNDER_WALLPAPER, true)
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setImageBitmap(bmp)
+            imageAlpha = (alpha * 255f).toInt().coerceIn(1, 255)
+            setTag(TAG_PATH, key)
         }
-        if (installed > 0) {
-            xlog("underlying wallpaper installed containers=$installed")
-            // 微信会在触摸/滚动时动态恢复列表实色背景，这里用有限次数的延迟重清理应对，
-            // 而不是持续 OnPreDraw（后者在冷启动时会卡顿甚至触发 MIUI 看门狗闪退）。
-            scheduleUnderlyingReclear(root, containers)
+        container.addView(wallpaper, 0)
+        // 一次性定向清理：只清容器自身与盖在 index0 壁纸之上的列表/滚动外壳背景。
+        clearUnderlyingBlocking(container)
+        container.invalidate()
+        xlog(
+            "underlying wallpaper installed ${container.javaClass.simpleName} " +
+                "${container.width}x${container.height} inChat=$inChat candidates=${containers.size}"
+        )
+        scheduleUnderlyingReclear(root, listOf(container))
+        return true
+    }
+
+    /** 移除所有已插入的底层壁纸图层（换容器 / 关功能时用，避免旧图层残留导致显示异常） */
+    private fun removeUnderlyingFrom(root: ViewGroup) {
+        fun visit(v: View) {
+            if (v !is ViewGroup) return
+            var i = v.childCount - 1
+            while (i >= 0) {
+                val c = v.getChildAt(i)
+                if (c.tag == UNDER_WALLPAPER_TAG) v.removeViewAt(i) else visit(c)
+                i--
+            }
         }
-        return installed > 0
+        runCatching { visit(root) }
     }
 
     /** 清理 index0 壁纸之上的遮挡背景：容器自身 + 直接的列表/滚动/弹跳外壳。保护会话卡片与文字行。 */

@@ -50,6 +50,7 @@ object DownloadRedirectHook {
         if (!installed.compareAndSet(false, true)) return
         xlog("installing...")
         locateAndHookScopedStorageUtil(classLoader)
+        hookExportFileRedirect(classLoader)
         locateAndHookToastMsg(classLoader)
         // install 自检：关键入口（ScopedStorageUtil）必须 hook 到，否则保存重定向不可能生效
         io.github.lovkem1.okk.core.startup.FeatureHookRegistry.reportEffective(
@@ -57,6 +58,61 @@ object DownloadRedirectHook {
             scopedStorageHooked.get(),
             if (scopedStorageHooked.get()) "保存入口已拦截" else "ScopedStorageUtil 入口未命中"
         )
+    }
+
+    /**
+     * 8.0.7x~8.0.8x 真正的「保存到手机」入口在 ExportFileUtil：
+     *   exportImageImpl / exportVideoImpl / b / d (Context, src, dest) -> String
+     *   g (Context, src, dest, z6) -> String
+     * 保存流程已经不再走 ScopedStorageUtil.c（8.0.80 实测），所以这里改为：
+     * 调用原方法拿到它自己算出的落地路径 → 复制到配置目录 → 把返回值改成我们的路径。
+     * 不改参数，失败最多是多一份副本，不会破坏微信自身的保存。
+     */
+    private fun hookExportFileRedirect(cl: ClassLoader) {
+        runCatching {
+            val clazz = Class.forName("com.tencent.mm.platformtools.ExportFileUtil", false, cl)
+            var hooked = 0
+            for (m in clazz.declaredMethods) {
+                val params = m.parameterTypes
+                if (params.size < 3) continue
+                if (params[0].name != "android.content.Context") continue
+                if (params[1] != String::class.java || params[2] != String::class.java) continue
+                if (m.returnType != String::class.java) continue
+                m.isAccessible = true
+                XposedBridge.hookMethod(m, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        runCatching {
+                            if (!isEnabled()) return
+                            val res = param.result as? String ?: return
+                            if (res.isBlank() || res.startsWith("content://")) return
+                            val src = File(res)
+                            if (!src.isFile || src.length() <= 0L) return
+                            val dir = saveDir()
+                            if (src.absolutePath.startsWith(dir)) return
+                            val target = File(dir, src.name)
+                            target.parentFile?.mkdirs()
+                            src.inputStream().use { i -> target.outputStream().use { o -> i.copyTo(o) } }
+                            if (target.length() <= 0L) return
+                            // 复制成功后尽力删掉微信默认目录里的原件，避免同一份文件留两处
+                            if (src.absolutePath.contains("/Download/") ||
+                                src.absolutePath.contains("/WeiXin") ||
+                                src.absolutePath.contains("/MicroMsg/")
+                            ) {
+                                runCatching { src.delete() }
+                            }
+                            lastRedirectAt = android.os.SystemClock.elapsedRealtime()
+                            lastRedirectPath = target.absolutePath
+                            param.result = target.absolutePath
+                            xlog("export redirect ok -> ${target.absolutePath}")
+                        }.onFailure {
+                            xlog("export redirect fail: ${it.javaClass.simpleName}/${it.message}")
+                        }
+                    }
+                })
+                hooked++
+            }
+            xlog("hooked ExportFileUtil export methods=$hooked")
+        }.onFailure { xlog("locate ExportFileUtil export fail: ${it.message}") }
     }
 
     // ── 1.1 替换微信保存成功后的 Toast 弹窗文本 ──
