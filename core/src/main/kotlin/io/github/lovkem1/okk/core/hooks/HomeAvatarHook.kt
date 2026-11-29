@@ -204,6 +204,12 @@ object HomeAvatarHook {
                 launcher, "onResume",
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
+                        // 启动页（地球）上的「功能适配中」提示：进主界面后会被自动移除
+                        runCatching {
+                            (param.thisObject as? Activity)?.let {
+                                io.github.lovkem1.okk.core.hooks.ui.SplashAdaptHint.maybeShow(it)
+                            }
+                        }
                         hostRef?.get()?.let { onLauncherTick(it, soft = true) }
                     }
                 }
