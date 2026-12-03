@@ -6,7 +6,7 @@ import android.content.Intent
 import android.util.Log
 import io.github.lovkem1.okk.core.compat.ReflectCompat
 import io.github.lovkem1.okk.core.compat.WeChatClassNames
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicReference
 
@@ -120,15 +120,6 @@ object WeChatPageLauncher {
     fun openFavorite(activity: Activity): Boolean {
         if (openClass(activity, WeChatClassNames.FAVORITE)) return true
         return openPlugin(activity, "fav", ".ui.FavoriteIndexUI")
-    }
-
-    fun openShortcut(activity: Activity, s: HomeDrawerConfig.Shortcut): Boolean {
-        return when (s) {
-            HomeDrawerConfig.Shortcut.QRCODE -> openQrCode(activity)
-            HomeDrawerConfig.Shortcut.PAY -> openOfflinePay(activity)
-            HomeDrawerConfig.Shortcut.SERVICE -> openService(activity)
-            HomeDrawerConfig.Shortcut.FAVORITE -> openFavorite(activity)
-        }
     }
 
     private fun putExtras(intent: Intent, extras: Map<String, Any?>) {

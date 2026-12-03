@@ -29,9 +29,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.lovkem1.okk.core.compat.WeChatClassNames
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicReference
  * 1. WeKit 用 Compose 的 FloatingActionButton 挂在主页 rootView 右下角，点击展开 SmallFAB 菜单。
  * 2. WeKit 的 hook 点是 MainTabUI.doOnCreate（DexKit 字符串锚点），但该字符串在 8.0.76 的
  *    MainTabUI 方法中不构成 const-string 指令（已用 dex 扫描验证），因此 8.0.76 不沿用该锚点。
- * 3. 本实现改用 OKK 已验证的 registerLifecycleGuard + onLauncherTick 模式（HomeAvatarHook 同款）
+ * 3. 本实现沿用 OKK 已验证的 registerLifecycleGuard + onLauncherTick 模式
  *    在首页（LauncherUI/MainTabUI）resume 时挂载悬浮按钮，进入聊天自动隐藏。
  *
  * UI 优化（08-03）：
@@ -151,7 +151,7 @@ object FloatingQuickEntryHook {
         Preset("shake", "摇一摇", "shake"),
         Preset("brand", "公众号", "brand"),
         Preset("settings", "微信设置", "settings"),
-        Preset("module", "OKK", "module")
+        Preset("module", "Lokk", "module")
     )
 
     /** 默认启用条目（保持原 8 项，避免默认菜单过长） */
@@ -1536,11 +1536,11 @@ class FabIconView(context: Context) : View(context) {
                 }
                 canvas.drawPath(path, fillPaint)
             }
-            "logo" -> { // OKK 品牌标识
+            "logo" -> { // Lokk 品牌标识
                 textPaint.textSize = 12.5f * density
                 val fontMetrics = textPaint.fontMetrics
                 val baseLineY = cy - (fontMetrics.ascent + fontMetrics.descent) / 2f
-                canvas.drawText("OKK", cx, baseLineY, textPaint)
+                canvas.drawText("Lokk", cx, baseLineY, textPaint)
             }
             else -> { // "plus" 几何加号
                 iconPaint.strokeWidth = 3.2f * density

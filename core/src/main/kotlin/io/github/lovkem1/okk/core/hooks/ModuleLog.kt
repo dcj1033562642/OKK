@@ -1,12 +1,13 @@
 package io.github.lovkem1.okk.core.hooks
 
 import android.util.Log
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -24,6 +25,13 @@ object ModuleLog {
     private val fmt = ThreadLocal.withInitial {
         SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     }
+
+    // 单线程落盘：避免高频日志同步 mkdirs + appendText 阻塞微信主线程。
+    private val diskExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "OKK-LogDisk").apply { isDaemon = true }
+    }
+    private val pendingLines = StringBuilder()
+    private val pendingLock = Any()
 
     fun isEnabled(): Boolean = enabled.get()
 
@@ -59,11 +67,22 @@ object ModuleLog {
         }
         runCatching { Log.i(TAG, msg) }
         runCatching { XposedBridge.log("[$TAG] $msg") }
-        // 异步追加文件（不阻塞）
-        runCatching {
-            val f = File(PUBLIC_DIR, LOG_FILE)
-            f.parentFile?.mkdirs()
-            f.appendText(line + "\n", Charsets.UTF_8)
+        // 异步批量落盘（不阻塞调用线程）
+        synchronized(pendingLock) {
+            pendingLines.append(line).append('\n')
+        }
+        diskExecutor.execute {
+            val batch: String
+            synchronized(pendingLock) {
+                if (pendingLines.isEmpty()) return@execute
+                batch = pendingLines.toString()
+                pendingLines.setLength(0)
+            }
+            runCatching {
+                val f = File(PUBLIC_DIR, LOG_FILE)
+                f.parentFile?.mkdirs()
+                f.appendText(batch, Charsets.UTF_8)
+            }
         }
     }
 
@@ -89,6 +108,6 @@ object ModuleLog {
 
     fun bootstrap() {
         loadEnabledFromConfig()
-        i("OKK 日志区已就绪 · 记录=${if (enabled.get()) "开" else "关"}")
+        i("Lokk 日志区已就绪 · 记录=${if (enabled.get()) "开" else "关"}")
     }
 }

@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**

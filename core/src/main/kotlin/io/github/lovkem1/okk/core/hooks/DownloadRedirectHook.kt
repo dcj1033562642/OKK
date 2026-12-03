@@ -4,8 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 

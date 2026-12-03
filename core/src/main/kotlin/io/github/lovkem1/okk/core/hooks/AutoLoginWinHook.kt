@@ -8,9 +8,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import io.github.lovkem1.okk.core.R
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 

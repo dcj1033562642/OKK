@@ -22,9 +22,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.lovkem1.okk.core.R
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Field
@@ -321,7 +321,7 @@ object ChatEnhanceHook {
     private fun installDexKitHooks(context: Context, classLoader: ClassLoader, modulePath: String?) {
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 findAndHookAdapter(bridge, classLoader)
                 findAndHookQuoteComponent(bridge, classLoader)
                 findGetCurrentMsgMethod(bridge, classLoader)
@@ -546,7 +546,7 @@ object ChatEnhanceHook {
             BubbleDrawablePolicy.isVoiceOrCallType(rawType) ||
             BubbleDrawablePolicy.isVoipContent(msgContentForDump)
         if (isVoiceCallMsg && voiceCallDumpLogged.compareAndSet(false, true)) {
-            xlog("voice/call bind holder=${holder.javaClass.name} row=${itemView.javaClass.name} type=$messageType raw=$rawType content=${msgContentForDump.take(60)} isSend=${readIsSend(message)}")
+            xlog("voice/call bind holder=${holder.javaClass.name} row=${itemView.javaClass.name} type=$messageType raw=$rawType contentLen=${msgContentForDump?.length ?: 0} isSend=${readIsSend(message)}")
             dumpRowTree(itemView, 0)
         }
         if (isVideoMessage) {
@@ -631,11 +631,11 @@ object ChatEnhanceHook {
         // 默认关闭时外层短路，避免每行绑定都进入 onMessageBound 的 runCatching 开销
         if (MemberTitleHook.isEnabled()) {
             runCatching { MemberTitleHook.onMessageBound(holder, itemView, message) }
-                .onFailure { if (firstMemberTitleErrLogged.compareAndSet(false, true)) xlog("MemberTitle err: ${it.javaClass.simpleName}: ${it.message}") }
+                .onFailure { if (firstMemberTitleErrLogged.compareAndSet(false, true)) xlog("MemberTitle err: ${it.javaClass.simpleName}: ${it.message}\n${Log.getStackTraceString(it)}") }
         }
         if (RealNameTailHook.isEnabled()) {
             runCatching { RealNameTailHook.onMessageBound(holder, itemView, message) }
-                .onFailure { if (firstRealNameErrLogged.compareAndSet(false, true)) xlog("RealNameTail err: ${it.javaClass.simpleName}: ${it.message}") }
+                .onFailure { if (firstRealNameErrLogged.compareAndSet(false, true)) xlog("RealNameTail err: ${it.javaClass.simpleName}: ${it.message}\n${Log.getStackTraceString(it)}") }
         }
         val rowText = cachedRowText(itemView, msgId)
         val previousMsgId = itemView.getTag(R.id.abc_tag_enhanced_msg_id) as? Long
@@ -657,7 +657,7 @@ object ChatEnhanceHook {
         }
         if (!MessageTimeLayoutPolicy.shouldShowForMessage(messageType, messageContent, rowText)) {
             if (firstTimePolicyRejectLogged.compareAndSet(false, true)) {
-                xlog("enhance abort: time policy reject type=$messageType content=${messageContent.take(80)}")
+                xlog("enhance abort: time policy reject type=$messageType contentLen=${messageContent?.length ?: 0}")
             }
             clearMessageInteractionTags(itemView)
             clearBubbleTags(itemView)
@@ -1257,17 +1257,13 @@ object ChatEnhanceHook {
             android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val configured = options.resolveTextColor(night)
-        val color = if (!night && Color.alpha(configured) < 0xE6) {
-            Color.argb(0xE6, Color.red(configured), Color.green(configured), Color.blue(configured))
+        // 尊重用户在设置里选的颜色。此前这里会按亮度把日间深色文字强制改成
+        // 固定白色 (#F5F5F5)，导致「日间文字颜色」选红/蓝/紫等深色后不生效。
+        // 现在只保留最低透明度兜底（避免误设全透明导致文字不可见），不改色相。
+        val visibleColor = if (Color.alpha(configured) < 0x4D) {
+            Color.argb(0x4D, Color.red(configured), Color.green(configured), Color.blue(configured))
         } else {
             configured
-        }
-        val visibleColor = if (!night &&
-            (Color.red(color) * 0.299f + Color.green(color) * 0.587f + Color.blue(color) * 0.114f) < 120f
-        ) {
-            Color.argb(0xF2, 0xF5, 0xF5, 0xF5)
-        } else {
-            color
         }
         view.setTextColor(visibleColor)
         view.alpha = 1f

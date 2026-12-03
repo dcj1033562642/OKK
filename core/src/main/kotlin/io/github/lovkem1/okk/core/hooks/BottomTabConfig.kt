@@ -80,8 +80,10 @@ object BottomTabConfig {
         cachedHideTitle = PublicConfigStore.getBoolean(KEY_HIDE_TITLE, false)
         cachedHideBar = PublicConfigStore.getBoolean(KEY_HIDE_BAR, false)
         cachedFloating = PublicConfigStore.getBoolean(KEY_FLOATING, false)
-        cachedFloatingLabels = PublicConfigStore.getBoolean(KEY_FLOATING_LABELS, false)
-        cachedFloatingBadge = PublicConfigStore.getBoolean(KEY_FLOATING_BADGE, false)
+        // 与 UI ConfigSwitch(default = true) 及 defaults 表保持一致：
+        // 键未写入配置时必须显示标题/角标，否则新装或配置缺键就把底栏文字吞掉
+        cachedFloatingLabels = PublicConfigStore.getBoolean(KEY_FLOATING_LABELS, true)
+        cachedFloatingBadge = PublicConfigStore.getBoolean(KEY_FLOATING_BADGE, true)
         cachedLabels = listOf(
             PublicConfigStore.getString(KEY_TITLE_CHATS, DEFAULT_LABELS[0]).ifBlank { DEFAULT_LABELS[0] },
             PublicConfigStore.getString(KEY_TITLE_CONTACTS, DEFAULT_LABELS[1]).ifBlank { DEFAULT_LABELS[1] },

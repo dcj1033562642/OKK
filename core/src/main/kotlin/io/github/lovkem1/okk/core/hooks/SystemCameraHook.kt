@@ -8,9 +8,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 

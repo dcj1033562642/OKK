@@ -607,6 +607,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun featureListRow(f: FeatureDef): View {
+        // 暂不适配：置灰 + 只提示，不进详情、不写开关（与微信内设置页同一套口径）
+        if (io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(f.key)) {
+            return suspendedRow(f)
+        }
         val on = featureOn(f)
         // 可配置项：进详情；纯开关：列表直接拨
         return if (f.configurable) {
@@ -623,6 +627,28 @@ class MainActivity : AppCompatActivity() {
                 key = f.key,
                 defaultValue = f.defaultValue,
                 onChanged = { /* 列表内刷新状态文案可选 */ }
+            )
+        }
+    }
+
+    /** 暂不适配功能行：整行置灰 + 「暂不适配」角标 + 点击统一提示 */
+    private fun suspendedRow(f: FeatureDef): View {
+        return baseRow(f.title, f.summary, enabled = false).apply {
+            isClickable = true
+            isFocusable = true
+            foreground = selectableItemBackground()
+            setOnClickListener {
+                toast(io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT)
+            }
+            addView(
+                statusBadge("暂不适配", false),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    leftMargin = dp(8)
+                }
             )
         }
     }
@@ -1353,8 +1379,8 @@ class MainActivity : AppCompatActivity() {
      * UI：纬度/经度 +「选点」→ 调微信 [RedirectUI] 内置地图。
      */
     private fun renderVirtualLocationDetail() {
-        val defLat = "16.61953"
-        val defLon = "98.56146"
+        val defLat = VirtualLocationConfig.fmt(VirtualLocationConfig.FALLBACK_LATITUDE)
+        val defLon = VirtualLocationConfig.fmt(VirtualLocationConfig.FALLBACK_LONGITUDE)
         section("开关")
         card(
             switchRow(
@@ -1469,11 +1495,11 @@ class MainActivity : AppCompatActivity() {
         }
         // 先把当前开关坐标同步到公共配置
         val lat = locationLatInput?.text?.toString()?.toDoubleOrNull()
-            ?: prefs.getString(Keys.VIRTUAL_LOCATION_LAT, "16.61953")?.toDoubleOrNull()
-            ?: VirtualLocationConfig.DEFAULT_LATITUDE
+            ?: prefs.getString(Keys.VIRTUAL_LOCATION_LAT, null)?.toDoubleOrNull()
+            ?: VirtualLocationConfig.FALLBACK_LATITUDE
         val lon = locationLonInput?.text?.toString()?.toDoubleOrNull()
-            ?: prefs.getString(Keys.VIRTUAL_LOCATION_LON, "98.56146")?.toDoubleOrNull()
-            ?: VirtualLocationConfig.DEFAULT_LONGITUDE
+            ?: prefs.getString(Keys.VIRTUAL_LOCATION_LON, null)?.toDoubleOrNull()
+            ?: VirtualLocationConfig.FALLBACK_LONGITUDE
         VirtualLocationConfig.writePublic(true, lat, lon, context = this, async = false)
         VirtualLocationConfig.requestMapPick()
 

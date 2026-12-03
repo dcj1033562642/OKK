@@ -11,9 +11,9 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.widget.EditText
 import android.widget.TextView
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.ref.WeakReference
@@ -135,7 +135,7 @@ object QuoteDeleteClearHook {
         if (!dexKitTried.compareAndSet(false, true)) return
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 val primary = bridge.findMethod {
                     matcher {
                         declaredClass = FOOTER
@@ -151,7 +151,7 @@ object QuoteDeleteClearHook {
                         m.isAccessible = true
                         clearQuoteMethod = m
                         xlog("DexKit clearQuote: ${m.declaringClass.name}#${m.name}")
-                        return
+                        return@withBridge
                     }
                 }
                 val alt = bridge.findMethod {
@@ -169,7 +169,7 @@ object QuoteDeleteClearHook {
                         m.isAccessible = true
                         clearQuoteMethod = m
                         xlog("DexKit clearQuote alt: ${m.name}")
-                        return
+                        return@withBridge
                     }
                 }
             }
@@ -308,7 +308,7 @@ object QuoteDeleteClearHook {
         if (!onKeyHooked.compareAndSet(false, true)) return
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 val methods = bridge.findMethod {
                     matcher {
                         name = "onKey"

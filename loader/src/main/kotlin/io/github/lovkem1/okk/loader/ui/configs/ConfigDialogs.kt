@@ -605,13 +605,26 @@ fun InputStatsConfigDialog(onDismiss: () -> Unit) {
 @Composable
 fun MemberTitleConfigDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    ConfigDialog(title = "群员头衔文案", onDismiss = onDismiss) {
+    ConfigDialog(title = "群员头衔样式", onDismiss = onDismiss) {
         ConfigSwitch(title = "显示普通成员徽章", summary = "关闭后仅显示群主与管理员", key = "member_title_show_member", default = true)
+
+        ConfigSectionLabel("群主")
         ConfigTextField(label = "群主头衔文案", key = "member_title_owner", default = "群主")
+        ConfigColorPicker12(label = "群主徽章底色", key = "member_title_owner_bg", default = "#FA9D3B")
+        ConfigColorPicker12(label = "群主徽章文字色", key = "member_title_owner_fg", default = "#FFFFFF")
+
+        ConfigSectionLabel("管理员")
         ConfigTextField(label = "管理员头衔文案", key = "member_title_admin", default = "管理员")
+        ConfigColorPicker12(label = "管理员徽章底色", key = "member_title_admin_bg", default = "#5B8FF9")
+        ConfigColorPicker12(label = "管理员徽章文字色", key = "member_title_admin_fg", default = "#FFFFFF")
+
+        ConfigSectionLabel("普通成员")
         ConfigTextField(label = "成员头衔文案", key = "member_title_member", default = "成员")
+        ConfigColorPicker12(label = "成员徽章底色", key = "member_title_member_bg", default = "#F2F3F5")
+        ConfigColorPicker12(label = "成员徽章文字色", key = "member_title_member_fg", default = "#646A73")
+
         ConfigButton(text = "保存头衔文案") {
-            Toast.makeText(context, "已保存文案", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "已保存文案与配色", Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -773,6 +786,7 @@ fun LocationConfigDialog(onDismiss: () -> Unit) {
     var latText by remember { mutableStateOf(VirtualLocationConfig.fmt(initLa)) }
     var lonText by remember { mutableStateOf(VirtualLocationConfig.fmt(initLo)) }
     var mapPickToken by remember { mutableStateOf(0) }
+    var pickMode by remember { mutableIntStateOf(VirtualLocationConfig.mapViewType()) }
 
     // 微信地图选点完成后自动回填经纬度（最长等待 2 分钟）
     LaunchedEffect(mapPickToken) {
@@ -827,7 +841,52 @@ fun LocationConfigDialog(onDismiss: () -> Unit) {
             )
         }
 
+        ConfigSectionLabel("选点模式（地图一闪就退说明该值不对，换一个再试）")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            (1..8).forEach { m ->
+                val selected = pickMode == m
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (selected) MiuixTheme.colorScheme.primary
+                            else MiuixTheme.colorScheme.surfaceContainer
+                        )
+                        .clickable {
+                            pickMode = m
+                            VirtualLocationConfig.setMapViewType(m)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = m.toString(),
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (selected) MiuixTheme.colorScheme.onPrimary
+                        else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            }
+        }
+
         ConfigButton(text = "微信地图选点", primary = true) {
+            // 虚拟定位已暂停。这条路径直接 startActivityForResult(RedirectUI)，不经过
+            // WeChatMapPickBridge：RedirectUI 会继续拉起 SoSoProxyUI，缺必需 extra 时
+            // 微信当场 NPE 闪退（Unable to start activity SoSoProxyUI）。必须从源头掐断。
+            if (io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(VirtualLocationConfig.KEY_ENABLED)) {
+                Toast.makeText(
+                    context,
+                    io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT,
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@ConfigButton
+            }
             val la = latText.toDoubleOrNull() ?: initLa
             val lo = lonText.toDoubleOrNull() ?: initLo
             // 先同步当前坐标到公共配置，再写选点请求
@@ -846,7 +905,7 @@ fun LocationConfigDialog(onDismiss: () -> Unit) {
                         act.classLoader
                     )
                     val pickIntent = android.content.Intent(act, clazz).apply {
-                        putExtra("map_view_type", 8)
+                        putExtra("map_view_type", VirtualLocationConfig.mapViewType())
                         // 传入初始中心点，避免地图依赖 GPS 定位失败导致“无法定位当前位置”
                         putExtra("kwebmap_slat", centerLat)
                         putExtra("kwebmap_lng", centerLon)

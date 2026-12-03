@@ -12,8 +12,8 @@ import android.text.style.ReplacementSpan
 import android.util.Log
 import android.view.View
 import android.widget.TextView
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Method
@@ -43,6 +43,8 @@ object MemberTitleHook {
     private val installed = AtomicBoolean(false)
     private val dexKitNativeLoaded = AtomicBoolean(false)
     private val firstBoundLogged = AtomicBoolean(false)
+    private val firstSkipLogged = AtomicBoolean(false)
+    private val firstRoleLogged = AtomicBoolean(false)
     private val reentry = ThreadLocal.withInitial { false }
     private val roleCache = ConcurrentHashMap<String, Int>()
 
@@ -62,7 +64,7 @@ object MemberTitleHook {
     fun install(context: Context, classLoader: ClassLoader, modulePath: String? = null) {
         if (!installed.compareAndSet(false, true)) return
         hostClassLoader = classLoader
-        xlog("install enabled=${isEnabled()}")
+        xlog("install enabled=${isEnabled()} apk=${apkStamp(modulePath)}")
         resolveChatroomApis(context, classLoader, modulePath)
         // 不再 hook 全局 TextView.setText：滑动时微信大量 setText，全局 afterHook 极卡
     }
@@ -70,11 +72,27 @@ object MemberTitleHook {
     fun isEnabled(): Boolean =
         runCatching { PublicConfigStore.getBoolean(KEY, false) }.getOrDefault(false)
 
+    /** 模块 APK 指纹（大小@mtime），用来区分「装的是哪次构建」。 */
+    private fun apkStamp(modulePath: String?): String = runCatching {
+        val f = modulePath?.let { java.io.File(it) } ?: return@runCatching "n/a"
+        if (!f.exists()) return@runCatching "n/a"
+        "${f.length()}B@${java.text.SimpleDateFormat("MMdd-HHmm", java.util.Locale.US).format(java.util.Date(f.lastModified()))}"
+    }.getOrDefault("n/a")
+
     fun onMessageBound(holder: Any, itemView: View, message: Any) {
         if (!isEnabled()) return
-        val identity = MessageBindingIdentity.resolve(message) ?: return
-        if (!identity.isGroup) return
-        if (isSelfMessage(message)) return
+        val identity = MessageBindingIdentity.resolve(message) ?: run {
+            skipOnce("identity null msg=${message.javaClass.name}")
+            return
+        }
+        if (!identity.isGroup) {
+            skipOnce("not group room=${identity.room}")
+            return
+        }
+        if (isSelfMessage(message)) {
+            skipOnce("self message roomLen=${identity.room.length}")
+            return
+        }
 
         val nickname = MessageBindingIdentity.nicknameView(holder, itemView) ?: run {
             if (firstBoundLogged.compareAndSet(false, true)) {
@@ -83,25 +101,36 @@ object MemberTitleHook {
             return
         }
 
-        val role = resolveRole(identity.room, identity.sender)
+        val role = runCatching { resolveRole(identity.room, identity.sender) }
+            .onFailure { xlog("resolveRole fail: ${it.javaClass.simpleName}: ${it.message}") }
+            .getOrDefault(3)
         if (role == 3 && !showMemberBadge()) return
 
         nickname.setTag(TAG_ROLE, role)
         nickname.setTag(TAG_SENDER, identity.sender)
-        applyRoleBadge(nickname, role)
+        runCatching { applyRoleBadge(nickname, role) }
+            .onFailure { xlog("applyRoleBadge fail: ${it.javaClass.simpleName}: ${it.message}") }
         // 仅一次 post：等微信本帧 setText 完再画，避免 50/150ms 双延迟造成滑动卡顿
-        nickname.post { applyRoleBadge(nickname, role) }
+        nickname.post {
+            runCatching { applyRoleBadge(nickname, role) }
+                .onFailure { xlog("applyRoleBadge(post) fail: ${it.javaClass.simpleName}: ${it.message}") }
+        }
 
         if (firstBoundLogged.compareAndSet(false, true)) {
             xlog(
-                "bound room=${identity.room} sender=${identity.sender} role=$role " +
-                    "nick=${nickname.text} vis=${nickname.visibility}"
+                "bound roomLen=${identity.room.length} senderLen=${identity.sender.length} role=$role " +
+                    "nickLen=${nickname.text?.length ?: 0} vis=${nickname.visibility}"
             )
         }
     }
 
+    private fun skipOnce(reason: String) {
+        if (firstSkipLogged.compareAndSet(false, true)) xlog("skip: $reason")
+    }
+
+    /** 与设置页开关默认值保持一致（都默认 true），否则界面显示「开」但功能不画普通成员徽章。 */
     private fun showMemberBadge(): Boolean =
-        runCatching { PublicConfigStore.getBoolean(KEY_SHOW_MEMBER, false) }.getOrDefault(false)
+        runCatching { PublicConfigStore.getBoolean(KEY_SHOW_MEMBER, true) }.getOrDefault(true)
 
     private fun resolveChatroomApis(
         context: Context,
@@ -110,7 +139,7 @@ object MemberTitleHook {
     ) {
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 // getChatroomData(sender) on ChatRoomMember
                 val list = bridge.findMethod {
                     matcher {
@@ -265,41 +294,38 @@ object MemberTitleHook {
         val key = "$room|$sender"
         roleCache[key]?.let { return it }
 
+        fun done(role: Int, source: String): Int {
+            roleCache[key] = role
+            if (firstRoleLogged.compareAndSet(false, true)) {
+                xlog("role=$role via $source roomLen=${room.length} senderLen=${sender.length}")
+            }
+            return role
+        }
+
         // 1) getGroup + field_roomowner + getChatroomData (in-memory, FAST)
         val group = findGroupObject(room)
         if (group != null) {
             val owner = runCatching {
                 XposedHelpers.getObjectField(group, "field_roomowner") as? String
             }.getOrNull()?.trim()
-            if (!owner.isNullOrEmpty() && owner == sender) {
-                roleCache[key] = 1
-                return 1
-            }
+            if (!owner.isNullOrEmpty() && owner == sender) return done(1, "roomowner")
             val method = getChatroomData
             if (method != null) {
                 runCatching {
                     val data = method.invoke(group, sender)
                     if (data != null) {
                         val flags = firstIntField(data)
-                        if (flags != null && flags and 2048 != 0) {
-                            roleCache[key] = 2
-                            return 2
-                        }
+                        if (flags != null && flags and 2048 != 0) return done(2, "chatroomData.flags")
                     }
                 }.onFailure { xlog("getChatroomData invoke: ${it.message}") }
             }
-            roleCache[key] = 3
-            return 3
+            return done(3, "group(no flag)")
         }
 
-        // 2) ͨѶ¼ DB (Fallback, SLOW)
-        ContactDisplayNames.chatroomRole(room, sender)?.let {
-            roleCache[key] = it
-            return it
-        }
+        // 2) 通讯录 DB (Fallback, SLOW)
+        ContactDisplayNames.chatroomRole(room, sender)?.let { return done(it, "db") }
 
-        roleCache[key] = 3
-        return 3
+        return done(3, "default")
     }
 
     private fun findGroupObject(room: String): Any? {
@@ -320,15 +346,18 @@ object MemberTitleHook {
                 }
             }.onFailure { xlog("getGroup invoke: ${it.message}") }
         }
-        // 静态 get(room) 兜底
+        // 静态 get(room) 兜底：优先用 DexKit 实际解析到的类，别再猜旧版本类名
         val cl = hostClassLoader ?: return null
         val memberClass = getChatroomData?.declaringClass
-        val candidates = listOf(
+        val candidates = listOfNotNull(
+            getGroupMethod?.declaringClass?.name,
+            memberClass?.name,
+            getGroupMethod?.returnType?.name,
             "com.tencent.mm.storage.u2",
             "com.tencent.mm.storage.t2",
             "com.tencent.mm.model.z",
             "com.tencent.mm.model.s"
-        )
+        ).distinct()
         for (cn in candidates) {
             val clazz = runCatching { cl.loadClass(cn) }.getOrNull() ?: continue
             for (m in clazz.declaredMethods) {
@@ -368,62 +397,42 @@ object MemberTitleHook {
     private fun applyRoleBadge(tv: TextView, role: Int) {
         if (reentry.get() == true) return
         // 更贴近微信风格的胶囊色：群主金、管理蓝、成员浅灰描边
-        val (label, bg, fg, stroke) = when (role) {
-            1 -> Quad(
-                PublicConfigStore.getString("member_title_owner", "群主"),
-                "#FA9D3B",
-                "#FFFFFF",
-                0
-            )
-            2 -> Quad(
-                PublicConfigStore.getString("member_title_admin", "管理员"),
-                "#5B8FF9",
-                "#FFFFFF",
-                0
-            )
-            else -> Quad(
-                PublicConfigStore.getString("member_title_member", "成员"),
-                "#F2F3F5",
-                "#646A73",
-                0x1A000000
-            )
+        // 底色 / 文字色走配置（设置页用 12 色选择器改），未配置时用内置默认
+        val spec = when (role) {
+            1 -> RoleSpec("member_title_owner", "群主", "#FA9D3B", "#FFFFFF")
+            2 -> RoleSpec("member_title_admin", "管理员", "#5B8FF9", "#FFFFFF")
+            else -> RoleSpec("member_title_member", "成员", "#F2F3F5", "#646A73")
         }
+        val label = configString(spec.key, spec.label)
+        val bgColor = parseColor(configString(spec.key + "_bg", spec.bg))
+        val fgColor = parseColor(configString(spec.key + "_fg", spec.fg))
+        val stroke = if (role == 3) 0x1A000000 else 0
         val existing = tv.text ?: return
         if (existing.isEmpty() || existing.length > 120) return
 
-        // 已有本功能的 ReplacementSpan 徽章则跳过（保留后面实名尾字）
+        // 已有本功能的 ReplacementSpan 徽章且配色没变 → 跳过（保留后面实名尾字）
+        // 配色变了则继续往下重画，改完设置不用等列表复用就能看到新颜色
         if (existing is Spanned) {
             val spans = existing.getSpans(0, existing.length, RoundedBackgroundSpan::class.java)
-            if (spans.isNotEmpty()) return
+            if (spans.isNotEmpty() && spans.any { it.sameColors(bgColor, fgColor) }) return
         }
-        val current = existing.toString()
-        // 纯文本重复前缀
-        if (current.startsWith(label + " ") || current.startsWith(label)) {
-            // 若已有标签文字但没 span（被 setText 成 plain），仍要重画
-            if (existing is Spanned &&
-                existing.getSpans(0, minOf(label.length + 1, existing.length), ReplacementSpan::class.java)
-                    .isNotEmpty()
-            ) {
-                return
-            }
-        }
-
-        // 去掉旧的「群主/管理/成员 」纯文本前缀，保留实名 " (x)" 后缀
+        // 去掉旧的「群主/管理/成员 」纯文本前缀（普通空格或窄空格），保留实名 " (x)" 后缀
         var body: CharSequence = existing
         for (prefix in listOf(
-            PublicConfigStore.getString("member_title_owner", "群主"),
-            PublicConfigStore.getString("member_title_admin", "管理员"),
-            PublicConfigStore.getString("member_title_member", "成员")
+            configString("member_title_owner", "群主"),
+            configString("member_title_admin", "管理员"),
+            configString("member_title_member", "成员")
         )) {
-            val pfx = "$prefix "
-            if (body.toString().startsWith(pfx)) {
-                body = if (body is Spanned) {
-                    SpannableStringBuilder(body, pfx.length, body.length)
-                } else {
-                    body.toString().substring(pfx.length)
-                }
-                break
+            val plain = body.toString()
+            if (!plain.startsWith(prefix)) continue
+            var cut = prefix.length
+            if (cut < plain.length && (plain[cut] == ' ' || plain[cut] == '\u2009')) cut++
+            body = if (body is Spanned) {
+                SpannableStringBuilder(body, cut, body.length)
+            } else {
+                plain.substring(cut)
             }
+            break
         }
 
         val density = tv.resources.displayMetrics.density
@@ -438,8 +447,8 @@ object MemberTitleHook {
         sb.append(body)
         sb.setSpan(
             RoundedBackgroundSpan(
-                backgroundColor = parseColor(bg),
-                textColor = parseColor(fg),
+                backgroundColor = bgColor,
+                textColor = fgColor,
                 cornerRadius = radius,
                 hPadding = hPad,
                 vPadding = vPad,
@@ -461,12 +470,19 @@ object MemberTitleHook {
         }
     }
 
-    private data class Quad(
+    /** 各角色的配置前缀 + 内置默认文案 / 底色 / 文字色。 */
+    private data class RoleSpec(
+        val key: String,
         val label: String,
         val bg: String,
-        val fg: String,
-        val stroke: Int
+        val fg: String
     )
+
+    private fun configString(key: String, fallback: String): String =
+        runCatching { PublicConfigStore.getString(key, fallback) }
+            .getOrDefault(fallback)
+            .takeIf { it.isNotBlank() }
+            ?: fallback
 
     private fun isSelfMessage(message: Any): Boolean {
         runCatching {
@@ -516,9 +532,11 @@ object MemberTitleHook {
         return null
     }
 
-    private fun parseColor(hex: String): Int =
-        runCatching { android.graphics.Color.parseColor(hex) }
+    private fun parseColor(hex: String): Int {
+        val raw = hex.trim().let { if (it.startsWith("#")) it else "#$it" }
+        return runCatching { android.graphics.Color.parseColor(raw) }
             .getOrDefault(android.graphics.Color.GRAY)
+    }
 
     /** RoundedBackgroundSpan — 必须 public 以便 Spanned.getSpans 识别 */
     class RoundedBackgroundSpan(
@@ -538,6 +556,10 @@ object MemberTitleHook {
             cornerRadius: Float,
             padding: Float
         ) : this(backgroundColor, textColor, cornerRadius, padding, padding * 0.25f, padding * 0.6f, 0, 0.8f)
+
+        /** 配色是否与目标一致（用于配置改动后判断要不要重画）。 */
+        fun sameColors(background: Int, text: Int): Boolean =
+            backgroundColor == background && textColor == text
 
         override fun getSize(
             paint: Paint,

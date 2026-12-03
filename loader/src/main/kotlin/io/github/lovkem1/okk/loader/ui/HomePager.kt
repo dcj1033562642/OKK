@@ -39,13 +39,19 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private const val OKK_VERSION = "1.2.68"
-
 @Composable
 fun HomePager() {
     val context = LocalContext.current
     val total = remember { FeatureCatalog.allFeatures.size }
     val onCount = remember { FeatureCatalog.getTotalOnCount() }
+    // 模块版本必须从模块 APK 读；context.packageName 是微信，读出来是微信版本
+    val okkVersion = remember {
+        io.github.lovkem1.okk.core.utils.ModuleVersion.resolve(
+            context, io.github.lovkem1.okk.loader.ModulePathHolder.modulePath
+        )
+    }
+    val okkVerName = okkVersion.first
+    val okkVerCode = okkVersion.second
 
     val wxVer = remember {
         runCatching { io.github.lovkem1.okk.core.compat.WeChatVersion.resolve(context)?.summary() }.getOrNull()
@@ -59,7 +65,7 @@ fun HomePager() {
     val heroOk = issueTotal == 0
     val heroColor = if (heroOk) Color(0xFF2E7D32) else Color(0xFFE65100)
     val heroTitle = if (heroOk) "模块运行正常" else "$issueTotal 项功能需关注"
-    val heroSub = if (heroOk) "LSPosed · ${wxVer ?: "微信"} · v$OKK_VERSION" else "部分功能未生效或加载失败"
+    val heroSub = if (heroOk) "LSPosed · ${wxVer ?: "微信"} · v$okkVerName" else "部分功能未生效或加载失败"
 
     MiuixListScaffold(title = "Welcome Lokk!") {
         // ── 主卡片区域：左侧 Lokk 放大美化卡片 + 右侧 (已启用 / 全部功能) 上下双方块 ──
@@ -165,6 +171,12 @@ fun HomePager() {
 @Composable
 private fun OkkBrandCard(modifier: Modifier = Modifier) {
     val accentColor = MiuixTheme.colorScheme.primary
+    val context = LocalContext.current
+    val okkVerName = remember {
+        io.github.lovkem1.okk.core.utils.ModuleVersion.name(
+            context, io.github.lovkem1.okk.loader.ModulePathHolder.modulePath
+        )
+    }
 
     Card(modifier = modifier) {
         Box(
@@ -223,7 +235,7 @@ private fun OkkBrandCard(modifier: Modifier = Modifier) {
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "v$OKK_VERSION · 即时生效",
+                        text = "v$okkVerName · 即时生效",
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -282,19 +294,16 @@ private fun CountCard(
 @Composable
 private fun SystemInfoCard() {
     val context = LocalContext.current
+    val modVer = remember {
+        io.github.lovkem1.okk.core.utils.ModuleVersion.resolve(
+            context, io.github.lovkem1.okk.loader.ModulePathHolder.modulePath
+        )
+    }
+    val okkVerName = modVer.first
+    val okkVerCode = modVer.second
     val wxVer = remember {
         runCatching { io.github.lovkem1.okk.core.compat.WeChatVersion.resolve(context)?.summary() }.getOrNull()
             ?: "未检测"
-    }
-    val modBuild = remember {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= 28) {
-                context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0).versionCode.toLong()
-            }
-        }.getOrDefault(0L)
     }
     // 读取 wxid（如有）
     val wxid = remember {
@@ -323,7 +332,7 @@ private fun SystemInfoCard() {
             InfoRow(
                 icon = { Icon(MaterialSymbols.Outlined.Build_circle, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(22.dp)) },
                 title = "模块版本",
-                content = "v$OKK_VERSION (Build $modBuild)",
+                content = "v$okkVerName (Build $okkVerCode)",
                 showDivider = true,
             )
             InfoRow(

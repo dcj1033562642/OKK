@@ -2,16 +2,16 @@
 
 import android.content.Context
 import android.util.Log
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 object DexKitCache {
     private const val TAG = "OKK-DexKitCache"
-    private var isLoaded = false
+    @Volatile private var isLoaded = false
     private val cacheMap = ConcurrentHashMap<String, String>()
-    private var cacheFile: File? = null
+    @Volatile private var cacheFile: File? = null
 
     private fun ensureLoaded(context: Context) {
         if (isLoaded) return
@@ -34,12 +34,18 @@ object DexKitCache {
         }
     }
 
+    @Synchronized
     private fun save() {
         val file = cacheFile ?: return
+        val tmp = File(file.parentFile, file.name + ".tmp")
         runCatching {
             val json = JSONObject()
             cacheMap.forEach { (k, v) -> json.put(k, v) }
-            file.writeText(json.toString())
+            tmp.writeText(json.toString())
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
         }
     }
 
@@ -56,6 +62,16 @@ object DexKitCache {
         }
     }
 
+    /** 值为 null 时不缓存（避免瞬时失败被永久固化），并清除旧的负结果。 */
+    fun putNullable(context: Context, key: String, value: String?) {
+        ensureLoaded(context)
+        if (value == null) {
+            if (cacheMap.remove(key) != null) save()
+        } else {
+            put(context, key, value)
+        }
+    }
+
     fun getList(context: Context, key: String): List<String>? {
         val str = get(context, key) ?: return null
         if (str == "EMPTY") return emptyList()
@@ -63,8 +79,12 @@ object DexKitCache {
     }
 
     fun putList(context: Context, key: String, list: List<String>) {
-        val value = if (list.isEmpty()) "EMPTY" else list.joinToString(",")
-        put(context, key, value)
+        // 负结果不落盘：一次瞬时失败（native 未就绪）不应永久毒化该版本缓存。
+        if (list.isEmpty()) {
+            cacheMap.remove(key)
+            return
+        }
+        put(context, key, list.joinToString(","))
     }
 
     private fun xlog(msg: String) {

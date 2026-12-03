@@ -29,7 +29,8 @@ class SettingsEntryPolicyTest {
     @Test
     fun `exposes stable entry text`() {
         assertEquals("abc_module_settings_entry", SettingsEntryPolicy.entryKey)
-        assertEquals("OKK", SettingsEntryPolicy.entryTitle)
-        assertEquals("消息增强", SettingsEntryPolicy.entrySubtitle)
+        // 1.2.63 起品牌更名为 Lokk（commit 0d8b1d6），副标题留空由设置页 UI 自行决定
+        assertEquals("Lokk", SettingsEntryPolicy.entryTitle)
+        assertEquals("", SettingsEntryPolicy.entrySubtitle)
     }
 }

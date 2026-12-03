@@ -9,29 +9,48 @@ import io.github.lovkem1.okk.core.hooks.ModuleLog
 import io.github.lovkem1.okk.core.hooks.PublicConfigStore
 import io.github.lovkem1.okk.core.startup.FeatureHookRegistry
 import io.github.lovkem1.okk.core.startup.WeChatProcessPolicy
-import de.robv.android.xposed.IXposedHookLoadPackage
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.util.concurrent.atomic.AtomicBoolean
-
-class HookEntry : IXposedHookLoadPackage {
-    override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        HookInstaller.handlePackage(
-            packageName = lpparam.packageName,
-            processName = lpparam.processName,
-            isFirstApplication = lpparam.isFirstApplication,
-            classLoader = lpparam.classLoader,
-            modulePath = null,
-            source = "legacy"
-        )
-    }
-}
 
 object HookInstaller {
     private const val TAG = "OKK-Loader"
     private val coreInstalled = AtomicBoolean(false)
+
+    /** 最近一次成功安装的 context/classLoader，供热重载新代际重放。 */
+    @Volatile private var lastContext: Context? = null
+    @Volatile private var lastClassLoader: ClassLoader? = null
+
+    /** 热重载时重置一次性标志，新代码代际可重新安装核心 hook。 */
+    fun resetForHotReload() {
+        coreInstalled.set(false)
+        FeatureInstallGateway.resetForHotReload()
+        XposedBridge.clearTrackedHandles()
+        xlog("coreInstalled reset for hot reload")
+    }
+
+    /**
+     * 热重载后重放核心安装（同进程，context/classLoader 仍有效）。
+     *
+     * 注意：热重载会新建模块 ClassLoader，本 object 的 [lastContext] 在新代际是
+     * null，所以必须由调用方传入进程级 Application（见 [LiveProcess]）。
+     */
+    fun replayForHotReload(context: Context?, classLoader: ClassLoader?): Boolean {
+        val ctx = (context ?: lastContext)?.let { it.applicationContext ?: it }
+        if (ctx == null) {
+            xlog("hot reload replay aborted: no context (ActivityThread lookup failed)")
+            return false
+        }
+        val cl = classLoader ?: lastClassLoader ?: ctx.classLoader
+        if (cl == null) {
+            xlog("hot reload replay aborted: no classLoader")
+            return false
+        }
+        xlog("hot reload replay begin ctx=${ctx.javaClass.simpleName}")
+        installCoreHooks(ctx, cl, "hotReload")
+        return true
+    }
 
     fun handlePackage(
         packageName: String,
@@ -43,6 +62,8 @@ object HookInstaller {
     ) {
         if (!modulePath.isNullOrBlank()) {
             ModulePathHolder.modulePath = modulePath
+            // core 侧的模块资源加载（收款码图片）也需要这个路径
+            io.github.lovkem1.okk.core.utils.ModuleResources.modulePath = modulePath
         }
 
         if (packageName == "com.tencent.mm") {
@@ -154,18 +175,21 @@ object HookInstaller {
     }
 
     private fun installCoreHooks(context: Context, classLoader: ClassLoader, reason: String) {
-        if (!coreInstalled.compareAndSet(false, true)) {
-            xlog("core hooks already installed, skip ($reason)")
-            return
-        }
-
-        // 反重签：非本机正式签名则不注入任何核心 Hook（模块静默失效）
+        // 反重签校验必须在 CAS 之前：否则校验失败后标志位无法回滚，
+        // 本进程后续 Application.onCreate 回调会全部跳过，模块静默失效。
         if (!LegitCheck.isLegit(context.applicationContext ?: context, ModulePathHolder.modulePath)) {
             xlog("LEGIT CHECK FAILED: module not signed by OKK release cert, abort injection")
             return
         }
 
+        if (!coreInstalled.compareAndSet(false, true)) {
+            xlog("core hooks already installed, skip ($reason)")
+            return
+        }
+
         val appContext = context.applicationContext ?: context
+        lastContext = appContext
+        lastClassLoader = classLoader
         xlog("install core hooks via $reason")
         // 配置初始化必须在微信进程内跑：微信对自己的 media 目录有天然写权限，
         // 不依赖模块 App 的「所有文件访问权限」。调用点放在 writeAlive 之前，
@@ -216,7 +240,7 @@ object HookInstaller {
             CompatReportStore.pendingDialog = false
         }
         FeatureInstallGateway.installFeaturesOnce("direct-fast")
-        ModuleLog.i("已完成全部功能极速静默安装")
+        ModuleLog.i("功能安装已入队（分片执行，避免启动期主线程超时）")
 
         FeatureHookRegistry.persist()
         xlog("bootstrap finished ${FeatureHookRegistry.summaryLine()}")

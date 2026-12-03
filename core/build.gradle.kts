@@ -22,8 +22,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
     }
 }
 dependencies {
+    // API 102：模块自有兼容层全部转发到 libxposed 现代 API，不再引用任何 legacy API。
     compileOnly("io.github.libxposed:api:102.0.0")
-    compileOnly("de.robv.android.xposed:api:82")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("org.luckypray:dexkit:2.0.6")

@@ -6,9 +6,9 @@ import android.database.Cursor
 import android.os.Build
 import android.os.Process
 import android.util.Log
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Method
@@ -59,7 +59,7 @@ object AntiMomentsCommentHook {
     ): Int {
         return runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 var count = 0
                 count += hookByStrings(
                     bridge,
@@ -81,7 +81,7 @@ object AntiMomentsCommentHook {
             }
         }.onFailure {
             xlog("SnsCommentStorage DexKit fail: ${it.message}")
-        }.getOrDefault(0)
+        }.getOrNull() ?: 0
     }
 
     /**
@@ -159,7 +159,7 @@ object AntiMomentsCommentHook {
     ): Int {
         return runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 hookByStrings(
                     bridge,
                     classLoader,
@@ -185,7 +185,7 @@ object AntiMomentsCommentHook {
             }
         }.onFailure {
             xlog("setCommentDelFlag fail: ${it.message}")
-        }.getOrDefault(0)
+        }.getOrNull() ?: 0
     }
 
     private fun markEntityInMemory(entity: Any) {
@@ -209,7 +209,7 @@ object AntiMomentsCommentHook {
     ): Int {
         return runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 hookByStrings(
                     bridge,
                     classLoader,
@@ -262,7 +262,7 @@ object AntiMomentsCommentHook {
             }
         }.onFailure {
             xlog("convertFrom fail: ${it.message}")
-        }.getOrDefault(0)
+        }.getOrNull() ?: 0
     }
 
     // ── 4. execSQL 安全网 ─────────────────────────────────────────────────
@@ -274,7 +274,7 @@ object AntiMomentsCommentHook {
     ): Int {
         return runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 var count = 0
                 count += hookByStrings(
                     bridge,
@@ -318,7 +318,7 @@ object AntiMomentsCommentHook {
             }
         }.onFailure {
             xlog("execSQL safety fail: ${it.message}")
-        }.getOrDefault(0)
+        }.getOrNull() ?: 0
     }
 
     private fun hookContentValuesUpdate(method: Method): Boolean {
@@ -401,7 +401,7 @@ object AntiMomentsCommentHook {
     ): Int {
         return runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 hookByStrings(
                     bridge,
                     classLoader,
@@ -435,7 +435,7 @@ object AntiMomentsCommentHook {
             }
         }.onFailure {
             xlog("setAttrBuf merge fail: ${it.message}")
-        }.getOrDefault(0)
+        }.getOrNull() ?: 0
     }
 
     /**

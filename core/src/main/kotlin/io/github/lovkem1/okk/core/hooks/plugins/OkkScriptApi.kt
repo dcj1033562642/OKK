@@ -9,7 +9,7 @@ import bsh.This
 import io.github.lovkem1.okk.core.compat.DexKitSupport
 import io.github.lovkem1.okk.core.compat.WeChatSelfUser
 import io.github.lovkem1.okk.core.hooks.ContactDisplayNames
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter

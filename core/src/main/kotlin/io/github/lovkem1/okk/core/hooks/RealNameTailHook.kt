@@ -14,9 +14,9 @@ import android.util.Log
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.ref.WeakReference
@@ -114,14 +114,14 @@ object RealNameTailHook {
         // 必须与 ChatEnhance 一致：优先 field_isSend == 1，勿误用其它短方法
         if (isSelfMessage(message)) {
             if (firstSkipLogged.compareAndSet(false, true)) {
-                xlog("skip self room=${identity.room} sender=${identity.sender}")
+                xlog("skip self roomLen=${identity.room?.length ?: 0} senderLen=${identity.sender?.length ?: 0}")
             }
             return
         }
 
         val nickname = MessageBindingIdentity.nicknameView(holder, itemView)
         if (nickname == null) {
-            xlog("nickname missing room=${identity.room} sender=${identity.sender} holder=${holder.javaClass.name}")
+            xlog("nickname missing roomLen=${identity.room?.length ?: 0} senderLen=${identity.sender?.length ?: 0} holder=${holder.javaClass.name}")
             enqueueFetch(identity.sender, identity.room, null)
             // 部分消息行昵称由微信异步填充，bind 当下找不到时最多延迟补两次，避免无昵称行无限重试。
             val retry = (itemView.getTag(TAG_BIND_RETRY) as? Int) ?: 0
@@ -138,8 +138,8 @@ object RealNameTailHook {
 
         if (firstBoundLogged.compareAndSet(false, true)) {
             xlog(
-                "bound room=${identity.room} sender=${identity.sender} " +
-                    "nick=${nickname.text} vis=${nickname.visibility} cache=${realNames[identity.sender]}"
+                "bound roomLen=${identity.room?.length ?: 0} senderLen=${identity.sender?.length ?: 0} " +
+                    "nickLen=${nickname.text?.length ?: 0} vis=${nickname.visibility} cached=${realNames.containsKey(identity.sender)}"
             )
         }
 
@@ -539,7 +539,7 @@ object RealNameTailHook {
         }
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 val classes = bridge.findClass {
                     matcher { usingStrings(CGI) }
                 }
@@ -550,7 +550,7 @@ object RealNameTailHook {
                     xlog("scene dexkit=$cn")
                     hookSceneCallback(clazz)
                     resolveNetworkQueue(classLoader)
-                    return
+                    return@withBridge
                 }
             }
             xlog("beforetransfer scene NOT found")

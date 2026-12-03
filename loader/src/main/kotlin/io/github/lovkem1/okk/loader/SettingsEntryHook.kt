@@ -24,9 +24,9 @@ import io.github.lovkem1.okk.core.compat.WeChatVersion
 import io.github.lovkem1.okk.core.hooks.PublicConfigStore
 import io.github.lovkem1.okk.core.settings.SettingsEntryPolicy
 import io.github.lovkem1.okk.loader.ui.OKKSettingsDialog
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.util.Collections
 import java.util.LinkedList
 import java.util.WeakHashMap

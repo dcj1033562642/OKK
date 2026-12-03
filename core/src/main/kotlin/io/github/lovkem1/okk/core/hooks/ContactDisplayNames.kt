@@ -149,7 +149,7 @@ object ContactDisplayNames {
                     } ?: continue
                     val wdb = runCatching { wm.isAccessible = true; wm.invoke(obj) }.getOrNull()
                     if (wdb != null && hasRawQuery(wdb)) {
-                        de.robv.android.xposed.XposedBridge.log("[OKK-CG] getCurrentMainDb via SqliteDB-wrapper field '${f.name}' cls=${wdb.javaClass.name}")
+                        io.github.lovkem1.okk.core.xposed.XposedBridge.log("[OKK-CG] getCurrentMainDb via SqliteDB-wrapper field '${f.name}' cls=${wdb.javaClass.name}")
                         return wdb
                     }
                 }
@@ -531,7 +531,7 @@ object ContactDisplayNames {
                 queryStringSet(db, "SELECT r.username FROM rcontact r WHERE r.username LIKE 'gh_%'")
             }.getOrDefault(emptySet()).let { officialIds += it }
         }
-        de.robv.android.xposed.XposedBridge.log("[OKK-CG] classify friends=${friendIds.size} groups=${groupIds.size} officials=${officialIds.size} (dbs=${dbs.size})")
+        io.github.lovkem1.okk.core.xposed.XposedBridge.log("[OKK-CG] classify friends=${friendIds.size} groups=${groupIds.size} officials=${officialIds.size} (dbs=${dbs.size})")
         return ContactClassification(friendIds, groupIds, officialIds)
     }
 
@@ -672,7 +672,7 @@ object ContactDisplayNames {
         val res = if (out.isNotEmpty()) out else queryCleanFriendsFallback()
         cachedFriends = res
         cachedFriendsTime = System.currentTimeMillis()
-        de.robv.android.xposed.XposedBridge.log("[OKK-CF] queryFriendsOnlyFast -> ${res.size} friends loaded")
+        io.github.lovkem1.okk.core.xposed.XposedBridge.log("[OKK-CF] queryFriendsOnlyFast -> ${res.size} friends loaded")
         return res
     }
 
@@ -688,7 +688,7 @@ object ContactDisplayNames {
         val currentDb = getCurrentMainDb()
         if (currentDb != null && hasRawQuery(currentDb)) {
             val res = queryContactsFromDb(currentDb)
-            de.robv.android.xposed.XposedBridge.log("[OKK-CG] queryAllContactsDetailed currentDb -> ${res.size} contacts")
+            io.github.lovkem1.okk.core.xposed.XposedBridge.log("[OKK-CG] queryAllContactsDetailed currentDb -> ${res.size} contacts")
             if (res.isNotEmpty()) {
                 return res
             }

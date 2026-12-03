@@ -4,6 +4,7 @@ import android.view.View
 import android.widget.TextView
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
 /** Resolves the group sender and nickname view from a bound WeChat message row. */
@@ -15,20 +16,91 @@ internal object MessageBindingIdentity {
         Regex(".*\\.(?:docx?|xlsx?|pptx?|pdf|zip|rar|7z|txt|apk|jpg|jpeg|png|gif|mp4|mp3|m4a|wav)(?:\\s|$).*", RegexOption.IGNORE_CASE)
     private val nicknameFieldCache = ConcurrentHashMap<Class<*>, Field?>()
     private val senderMethodCache = ConcurrentHashMap<Class<*>, Method?>()
+    /**
+     * 性能：readString 每次线性扫描 declaredMethods，改为按 class+方法名缓存。
+     *
+     * 必须用 [Optional] 包一层 —— `ConcurrentHashMap` **不允许 null value**，而
+     * `getOrPut {}` 内部是 `putIfAbsent(key, value)`：lambda 返回 null 时直接
+     * `NullPointerException`（见 `ConcurrentHashMap.putVal`）。之前这里缓存 `Method?`
+     * 导致「方法名没命中」的第一次调用就抛 NPE，被外层兜住后 resolve 永远返回 null，
+     * 头衔 / 实名尾字全套功能因此从未真正执行过。
+     */
+    private val stringMethodCache = ConcurrentHashMap<String, Optional<Method>>()
 
-    fun resolve(message: Any): Identity? {
-        val room = readString(message, "getTalker", "field_talker", "talker")?.trim() ?: return null
+    /** 一次性打印失败堆栈：MemberTitle / RealNameTail 都在这里抛 NPE，必须定位到行。 */
+    private val failedStages = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val dumpedClasses = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    private fun note(message: String) {
+        runCatching { android.util.Log.i("OKK-BindIdentity", message) }
+        runCatching {
+            io.github.lovkem1.okk.core.xposed.XposedBridge.log("[OKK-BindIdentity] $message")
+        }
+    }
+
+    private inline fun <T> guarded(stage: String, block: () -> T): T? = try {
+        block()
+    } catch (t: Throwable) {
+        if (failedStages.add(stage)) {
+            android.util.Log.e(
+                "OKK-BindIdentity",
+                "$stage FAILED: ${t.javaClass.name}: ${t.message}\n" + android.util.Log.getStackTraceString(t)
+            )
+            runCatching {
+                io.github.lovkem1.okk.core.xposed.XposedBridge.log(
+                    "[OKK-BindIdentity] $stage FAILED: ${t.javaClass.name}: ${t.message}\n" +
+                        android.util.Log.getStackTraceString(t)
+                )
+            }
+        }
+        null
+    }
+
+
+    fun resolve(message: Any): Identity? = guarded("resolve") { resolveInternal(message) }
+
+    private fun resolveInternal(message: Any): Identity? {
+        val room = readString(message, "getTalker", "field_talker", "talker")?.trim()
+        if (room.isNullOrEmpty()) {
+            dumpShape(message.javaClass, "no talker")
+            return null
+        }
         if (!isChatroom(room)) {
             return room.takeIf(::isUserId)?.let { Identity(room, room, false) }
         }
         val sender = senderFromMessage(message)
             ?: senderFromContent(readString(message, "getContent", "field_content", "content"))
-            ?: return null
+            ?: run {
+                dumpShape(message.javaClass, "no sender room=${room.takeLast(12)}")
+                return null
+            }
         if (isChatroom(sender)) return null
         return Identity(room, sender, true)
     }
 
-    fun nicknameView(holder: Any, itemView: View): TextView? {
+    /** 首次解析失败时把消息类的 String 字段 / 零参 String 方法名打出来，省去一轮瞎猜。 */
+    private fun dumpShape(clazz: Class<*>, reason: String) {
+        if (!dumpedClasses.add(clazz.name)) return
+        val fields = ArrayList<String>()
+        val methods = ArrayList<String>()
+        var c: Class<*>? = clazz
+        while (c != null && c != Any::class.java) {
+            for (f in c.declaredFields) if (f.type == String::class.java) fields += f.name
+            for (m in c.declaredMethods) {
+                if (m.parameterTypes.isEmpty() && m.returnType == String::class.java) methods += m.name
+            }
+            c = c.superclass
+        }
+        note(
+            "shape $reason cls=${clazz.name} " +
+                "strFields=${fields.take(40)} strMethods=${methods.take(40)}"
+        )
+    }
+
+    fun nicknameView(holder: Any, itemView: View): TextView? =
+        guarded("nicknameView") { nicknameViewInternal(holder, itemView) }
+
+    private fun nicknameViewInternal(holder: Any, itemView: View): TextView? {
         // view.tag.userTV 字段直取（不猜 View 树）
         // ChatEnhance 传入的 holder 可能是 adapter 的 VH 或 tag 对象，都试一遍
         val targets = buildList {
@@ -56,18 +128,34 @@ internal object MessageBindingIdentity {
                 field.isAccessible = true
                 field.get(target) as? TextView
             }.getOrNull()
-            if (direct != null) return direct
+            if (direct != null) {
+                if (dumpedClasses.add("nick:" + target.javaClass.name)) {
+                    note("nickname field ${target.javaClass.simpleName}#${field.name}")
+                }
+                return direct
+            }
+        }
+
+        if (dumpedClasses.add("nickmiss:" + holder.javaClass.name)) {
+            note(
+                "nickname field missing: holder=${holder.javaClass.name} " +
+                    "targets=${targets.joinToString(",") { it.javaClass.simpleName }}"
+            )
         }
 
         val candidates = ArrayList<TextView>()
         collectTextViews(itemView, candidates)
-        return candidates
+        val picked = candidates
             .asSequence()
             .filter(::isLikelyNickname)
             .filterNot { it.text.toString().matches(Regex(".*\\d{1,2}:\\d{2}.*")) }
             .filterNot { it.text.toString().contains("小时前") || it.text.toString().contains("分钟前") }
             .filter { it.text.length <= 80 }
             .minByOrNull { it.top }
+        if (picked != null && dumpedClasses.add("nickfallback:" + itemView.javaClass.name)) {
+            note("nickname by fallback text=${picked.text.toString().take(20)} candidates=${candidates.size}")
+        }
+        return picked
     }
 
     private fun isLikelyNickname(view: TextView): Boolean {
@@ -128,9 +216,15 @@ internal object MessageBindingIdentity {
 
     private fun readString(target: Any, vararg names: String): String? {
         for (name in names) {
-            allMethods(target.javaClass).firstOrNull {
-                it.name == name && it.parameterTypes.isEmpty() && it.returnType == String::class.java
-            }?.let { method ->
+            val cacheKey = target.javaClass.name + '#' + name
+            val method = stringMethodCache.getOrPut(cacheKey) {
+                Optional.ofNullable(
+                    allMethods(target.javaClass).firstOrNull {
+                        it.name == name && it.parameterTypes.isEmpty() && it.returnType == String::class.java
+                    }?.also { it.isAccessible = true }
+                )
+            }.orElse(null)
+            if (method != null) {
                 runCatching {
                     method.isAccessible = true
                     method.invoke(target) as? String

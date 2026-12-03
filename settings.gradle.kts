@@ -19,4 +19,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "ABC"
-include(":app", ":loader", ":core", ":monitor", ":bsh")
+include(":app", ":loader", ":core", ":bsh")

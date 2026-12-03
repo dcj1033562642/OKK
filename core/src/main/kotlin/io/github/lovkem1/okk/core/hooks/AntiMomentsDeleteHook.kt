@@ -5,9 +5,9 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.util.Log
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Method
@@ -57,7 +57,7 @@ object AntiMomentsDeleteHook {
 
         return runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 var count = 0
                 count += hookMethodsByStrings(
                     bridge,
@@ -88,7 +88,7 @@ object AntiMomentsDeleteHook {
             }
         }.onFailure {
             xlog("DexKit setup failed: ${it.javaClass.simpleName}: ${it.message}")
-        }.getOrDefault(false)
+        }.getOrNull() ?: false
     }
 
     private fun hookMethodsByStrings(

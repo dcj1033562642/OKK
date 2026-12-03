@@ -45,7 +45,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.core.view.WindowCompat
 import io.github.lovkem1.okk.loader.EmbeddedSettingsUi
 import io.github.lovkem1.okk.loader.ui.theme.OKKTheme
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 
 object OKKSettingsDialog {
 
@@ -110,10 +110,10 @@ object OKKSettingsDialog {
         if (hostActivityHooked) return
         hostActivityHooked = true
         runCatching {
-            de.robv.android.xposed.XposedHelpers.findAndHookMethod(
+            io.github.lovkem1.okk.core.xposed.XposedHelpers.findAndHookMethod(
                 Activity::class.java,
                 "onBackPressed",
-                object : de.robv.android.xposed.XC_MethodHook() {
+                object : io.github.lovkem1.okk.core.xposed.XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val activeDialog = openDialog
                         val owner = currentOwner
@@ -131,13 +131,13 @@ object OKKSettingsDialog {
         if (hostResultHooked) return
         hostResultHooked = true
         runCatching {
-            de.robv.android.xposed.XposedHelpers.findAndHookMethod(
+            io.github.lovkem1.okk.core.xposed.XposedHelpers.findAndHookMethod(
                 Activity::class.java,
                 "onActivityResult",
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Intent::class.java,
-                object : de.robv.android.xposed.XC_MethodHook() {
+                object : io.github.lovkem1.okk.core.xposed.XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val req = (param.args.getOrNull(0) as? Int) ?: return
                         if (req != 0x0A0D20 && req != 0x0A0D21 && req != 0x0A0D22) return

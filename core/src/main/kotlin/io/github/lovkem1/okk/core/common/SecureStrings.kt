@@ -27,9 +27,7 @@ object SecureStrings {
     }
 
     private fun decode(encoded: String): String {
-        val b = runCatching {
-            Base64.decode(encoded, Base64.NO_WRAP)
-        }.getOrNull() ?: return encoded
+        val b = decodeBase64(encoded) ?: return encoded
         // 逆序
         var i = 0
         var j = b.size - 1
@@ -42,5 +40,15 @@ object SecureStrings {
             b[k] = (b[k].toInt() xor (KEY[k % KEY.size].toInt() and 0xFF)).toByte()
         }
         return String(b, Charsets.UTF_8)
+    }
+
+    /**
+     * Base64 解码：优先 android.util.Base64（NO_WRAP 与 java.util.Base64 标准字母表一致），
+     * 纯 JVM 环境（本地单元测试、极早期类加载）下 android.util.Base64 是 stub，
+     * 会抛 "Stub!"，此时回退到 JDK8+ 的 java.util.Base64，保证解码行为一致。
+     */
+    private fun decodeBase64(encoded: String): ByteArray? {
+        runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()?.let { return it }
+        return runCatching { java.util.Base64.getDecoder().decode(encoded) }.getOrNull()
     }
 }

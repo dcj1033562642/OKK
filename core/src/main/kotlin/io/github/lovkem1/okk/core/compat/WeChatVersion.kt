@@ -3,7 +3,7 @@ package io.github.lovkem1.okk.core.compat
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 
 /**
  * 运行时微信版本信息。

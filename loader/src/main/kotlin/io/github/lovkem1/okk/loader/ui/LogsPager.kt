@@ -146,7 +146,7 @@ fun LogsPager() {
     val copyDiagnostic = {
         val full = buildString {
             appendLine("=== Lokk 诊断报告 ===")
-            appendLine("Module: v1.2.68")
+            appendLine("Module: v${io.github.lovkem1.okk.core.utils.ModuleVersion.name(context, io.github.lovkem1.okk.loader.ModulePathHolder.modulePath)}")
             appendLine("WeChat: $wxVer")
             appendLine("Report: ${compat?.summaryLine()}")
             appendLine("Hooks: $hookSum")

@@ -21,9 +21,9 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import io.github.lovkem1.okk.core.hooks.ui.StyledDialogs
 
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.ref.WeakReference
@@ -506,7 +506,7 @@ object EditMessageHook {
             loadDexKitNative(context, modulePath)
             var selectionCount = 0
             var createCount = 0
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 val createMethods = bridge.findMethod {
                     searchPackages("com.tencent.mm.ui.chatting.viewitems")
                     matcher {
@@ -1326,8 +1326,8 @@ object EditMessageHook {
         return (result as? Number)?.toInt() ?: 0
     }
 
-    private fun shortLog(text: String): String =
-        text.replace('\n', ' ').take(32)
+    // 隐私：不再输出消息正文，仅保留长度便于定位。
+    private fun shortLog(text: String): String = "len=${text.length}"
 
     private fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()

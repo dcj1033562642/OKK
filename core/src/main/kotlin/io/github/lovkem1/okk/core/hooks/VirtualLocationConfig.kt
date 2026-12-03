@@ -25,6 +25,10 @@ object VirtualLocationConfig {
     const val KEY_LONGITUDE = "virtual_location_longitude"
     const val KEY_UPDATED = "virtual_location_updated"
 
+    /** 微信 RedirectUI 的 map_view_type；不同微信版本「选点模式」取值不同，做成可调。 */
+    const val KEY_MAP_VIEW_TYPE = "virtual_location_map_view_type"
+    const val DEFAULT_MAP_VIEW_TYPE = 3
+
     /** 仅当无法读取系统定位时的兜底（不再使用泰国帕安坐标） */
     const val FALLBACK_LATITUDE = 39.9042
     const val FALLBACK_LONGITUDE = 116.4074
@@ -95,6 +99,16 @@ object VirtualLocationConfig {
     fun isEnabled(): Boolean = load().first
     fun latitude(): Double = load().second
     fun longitude(): Double = load().third
+
+    /** 地图选点使用的 `map_view_type`（1..8）。微信各版本语义不同，允许用户实测切换。 */
+    fun mapViewType(): Int {
+        val v = PublicConfigStore.getInt(KEY_MAP_VIEW_TYPE, DEFAULT_MAP_VIEW_TYPE)
+        return v.coerceIn(1, 8)
+    }
+
+    fun setMapViewType(value: Int) {
+        PublicConfigStore.put(KEY_MAP_VIEW_TYPE, value.coerceIn(1, 8).toString(), async = false)
+    }
 
     fun invalidate() {
         lastLoad = 0L
@@ -356,6 +370,10 @@ object VirtualLocationConfig {
                 ?: FALLBACK_LATITUDE
             val lo = map[KEY_LONGITUDE]?.toDoubleOrNull()?.coerceIn(-180.0, 180.0)
                 ?: FALLBACK_LONGITUDE
+            // 旧版本写死过泰国坐标，视为「未设置」，避免开启后直接跳到帕安
+            if (isLegacyUnset(la, lo)) {
+                return Triple(en, FALLBACK_LATITUDE, FALLBACK_LONGITUDE)
+            }
             return Triple(en, la, lo)
         }
         return null

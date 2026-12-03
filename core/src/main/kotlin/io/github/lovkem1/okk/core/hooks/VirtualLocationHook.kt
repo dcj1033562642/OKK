@@ -4,9 +4,9 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.util.Log
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Method
@@ -37,19 +37,84 @@ object VirtualLocationHook {
     private val hookedClasses: MutableSet<Class<*>> =
         Collections.newSetFromMap(WeakHashMap())
     private val androidLocationHooked = AtomicBoolean(false)
+    private val locationManagerHooked = AtomicBoolean(false)
+
+    /** 已打印过日志的「类.方法」签名；每个签名只打一次，最多 [LOG_LIMIT] 条。 */
+    private val loggedSigs = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private const val LOG_LIMIT = 30
+
+    private fun shouldLog(sig: String): Boolean {
+        if (loggedSigs.size >= LOG_LIMIT) return false
+        return loggedSigs.add(sig)
+    }
+
+    /**
+     * 判断当前调用栈是否来自模块自己的配置/选点代码。
+     * 这些代码要拿**真实**系统位置（选点地图初始中心、自动填入当前坐标），不能被伪造值污染。
+     */
+    private fun calledFromOwnConfig(): Boolean {
+        val stack = Thread.currentThread().stackTrace
+        for (e in stack) {
+            val n = e.className
+            if (n.endsWith("core.hooks.VirtualLocationConfig") ||
+                n.endsWith("core.hooks.WeChatMapPickBridge")
+            ) {
+                return true
+            }
+        }
+        return false
+    }
 
     fun install(context: Context, classLoader: ClassLoader, modulePath: String? = null) {
         if (!installed.compareAndSet(false, true)) return
+        // 暂不适配：设置页置灰的同时不安装 hook，避免提示成功但位置没变
+        if (io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(VirtualLocationConfig.KEY_ENABLED)) {
+            xlog("install skipped: suspended (${io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT})")
+            return
+        }
         xlog("install enabled=${VirtualLocationConfig.isEnabled()}")
         hookAndroidLocation()
+        hookLocationManager()
         installDexKitHooks(context, classLoader, modulePath)
+    }
+
+    /**
+     * 系统定位入口兜底：App 直接问 LocationManager 要位置时（微信部分路径会走这里），
+     * 直接把返回对象里的经纬度字段改成虚拟值——字段写入比 getter Hook 更难被绕过。
+     */
+    private fun hookLocationManager() {
+        if (!locationManagerHooked.compareAndSet(false, true)) return
+        var hooked = 0
+        val targets: List<Pair<String, Array<Class<*>>>> = listOf(
+            "getLastKnownLocation" to arrayOf(String::class.java),
+            "getLastLocation" to emptyArray()
+        )
+        for ((name, signature) in targets) {
+            val method = runCatching {
+                XposedHelpers.findMethodExact(
+                    android.location.LocationManager::class.java,
+                    name,
+                    *signature
+                )
+            }.getOrNull() ?: continue
+            runCatching {
+                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val loc = param.result as? android.location.Location ?: return
+                        applyToLocation(loc, name)
+                    }
+                })
+                hooked++
+            }
+        }
+        xlog("LocationManager hooks: $hooked")
     }
 
     private fun installDexKitHooks(context: Context, classLoader: ClassLoader, modulePath: String?) {
         if (!dexKitAttempted.compareAndSet(false, true)) return
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 val tags = listOf(
                     "MicroMsg.SLocationListener",
                     "MicroMsg.SLocationListenerWgs84",
@@ -67,11 +132,46 @@ object VirtualLocationHook {
                     "MicroMsg.DefaultTencentLocationManager",
                     "[mlocationListener]error:%d, reason:%s"
                 )
+                // 版本无关兜底：扫描全部 onLocationChanged(单参) 并只保留参数类型像 Location 的
+                count += hookOnLocationChangedGeneric(bridge, classLoader)
                 xlog("DexKit onLocationChanged hooks: $count")
             }
         }.onFailure {
             xlog("DexKit setup failed: ${it.javaClass.simpleName}: ${it.message}")
         }
+    }
+
+    /**
+     * 不依赖日志字符串的通用扫描：任何 `onLocationChanged(<Location 系>)` 都挂上。
+     * 微信 8.0.79+ 定位回调分散在多套 SDK（sapp / map / 旧 sdk），靠 tag 匹配会漏。
+     */
+    private fun hookOnLocationChangedGeneric(
+        bridge: DexKitBridge,
+        classLoader: ClassLoader
+    ): Int {
+        val descriptors = runCatching {
+            bridge.findMethod {
+                matcher {
+                    name = "onLocationChanged"
+                    paramCount = 1
+                }
+            }.map { it.descriptor }
+                // 形如 Lxxx;->onLocationChanged(Lyyy;)V，只保留参数类型名像位置的
+                .filter { desc ->
+                    val argsStart = desc.indexOf('(', desc.indexOf("->"))
+                    val param = if (argsStart >= 0) desc.substring(argsStart + 1, desc.indexOf(')')) else ""
+                    param.contains("Location") || param.contains("location")
+                }
+        }.getOrDefault(emptyList())
+
+        var n = 0
+        for (desc in descriptors.distinct()) {
+            val method = runCatching { descriptorToMethod(desc, classLoader) }.getOrNull()
+                ?: continue
+            if (hookOnLocationChangedMethod(method, "Scan")) n++
+        }
+        xlog("generic onLocationChanged scanned=${descriptors.size} hooked=$n")
+        return n
     }
 
     private fun hookOnLocationChangedByTag(
@@ -117,6 +217,9 @@ object VirtualLocationHook {
                     if (!VirtualLocationConfig.isEnabled()) return
                     // 参数 0 一般为 Location / TencentLocation
                     val location = param.args.firstOrNull() ?: return
+                    // 先改字段（系统 Location 的 mLatitude、SDK 的 latitude/lat），
+                    // 再 Hook getter（走方法读取的路径），两条路都堵死
+                    applyToLocation(location, label)
                     hookLocationGetters(location.javaClass)
                 }
             })
@@ -172,6 +275,20 @@ object VirtualLocationHook {
                                     Float::class.javaObjectType -> value.toFloat()
                                     else -> value
                                 }
+                                // 每个 类.方法 只打一次，便于判断「哪条读取路径真的被改写」
+                                if (shouldLog("${method.declaringClass.name}.${method.name}")) {
+                                    val origin = runCatching {
+                                        XposedBridge.invokeOriginalMethod(
+                                            method,
+                                            param.thisObject,
+                                            emptyArray()
+                                        )
+                                    }.getOrNull()
+                                    xlog(
+                                        "apply ${method.declaringClass.name}.${method.name} " +
+                                            "origin=$origin -> $value"
+                                    )
+                                }
                             }
                         })
                         hooked++
@@ -186,6 +303,49 @@ object VirtualLocationHook {
         }
         if (hooked > 0) {
             xlog("hooked $hooked getters on ${locationClass.name}")
+        }
+    }
+
+    /**
+     * 直接改位置对象里的数值字段。
+     *
+     * 为什么需要：腾讯定位 SDK 的 `TencentLocation` 实现类（如 `c.t.m.sapp.g.ez`）
+     * 往往把经纬度放在 **public 字段** 里，微信读的是字段而不是 getter，
+     * 只 Hook `getLatitude()` 会完全失效。
+     */
+    private fun applyToLocation(loc: Any, source: String) {
+        if (!VirtualLocationConfig.isEnabled()) return
+        val (enabled, lat, lon) = VirtualLocationConfig.load()
+        if (!enabled) return
+        // 模块自身「读取真实位置」的调用不能被改写（选点初始中心点 / 自动填入当前位置）
+        if (calledFromOwnConfig()) return
+
+        var cursor: Class<*>? = loc.javaClass
+        var patched = false
+        while (cursor != null && cursor != Any::class.java) {
+            for (f in cursor.declaredFields) {
+                val n = f.name
+                val target = when (n) {
+                    "mLatitude", "latitude", "lat" -> lat
+                    "mLongitude", "longitude", "lng", "lon" -> lon
+                    else -> continue
+                }
+                if (java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
+                val ok = runCatching {
+                    f.isAccessible = true
+                    when (f.type) {
+                        java.lang.Double.TYPE, java.lang.Double::class.java -> f.setDouble(loc, target)
+                        java.lang.Float.TYPE, java.lang.Float::class.java -> f.setFloat(loc, target.toFloat())
+                        else -> return@runCatching false
+                    }
+                    true
+                }.getOrDefault(false)
+                if (ok) patched = true
+            }
+            cursor = cursor.superclass
+        }
+        if (patched && shouldLog("field:${loc.javaClass.name}:$source")) {
+            xlog("patched fields ${loc.javaClass.name} via $source -> $lat, $lon")
         }
     }
 

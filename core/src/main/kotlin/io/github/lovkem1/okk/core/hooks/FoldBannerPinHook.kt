@@ -2,7 +2,7 @@ package io.github.lovkem1.okk.core.hooks
 
 import android.content.Context
 import android.util.Log
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**

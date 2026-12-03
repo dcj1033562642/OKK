@@ -3,7 +3,7 @@ package io.github.lovkem1.okk.core.hooks.plugins
 import android.content.Context
 import io.github.lovkem1.okk.core.compat.DexKitSupport
 import io.github.lovkem1.okk.core.hooks.PublicConfigStore
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Constructor
@@ -216,7 +216,7 @@ object WeMessageSender {
 
             val netScene = ctor.newInstance(toUser, content, 1, 0, null)
             val res = addNetSceneToQueue(queueInstance, netScene)
-            XposedBridge.log("[$TAG] Sent text message to $toUser, result: $res")
+            XposedBridge.log("[$TAG] Sent text message to userLen=${toUser?.length ?: 0}, result: $res")
             res
         }.onFailure {
             XposedBridge.log("[$TAG] SendText exception: ${it.message}")
@@ -231,7 +231,7 @@ object WeMessageSender {
                 return false
             }
             m.invoke(null, mediaMessage, appId ?: "", "", talker, 3, null)
-            XposedBridge.log("[$TAG] Sent media message to $talker, appId: $appId")
+            XposedBridge.log("[$TAG] Sent media message to talkerLen=${talker?.length ?: 0}, appIdLen=${appId?.length ?: 0}")
             true
         }.onFailure {
             XposedBridge.log("[$TAG] SendMediaMsg exception: ${it.message}")

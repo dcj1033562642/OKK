@@ -1,9 +1,9 @@
 package io.github.lovkem1.okk.core.hooks
 
 import android.content.Context
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
@@ -45,7 +45,7 @@ object BlockTypingReportHook {
 
         return runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 val classes = bridge.findClass {
                     searchPackages("com.tencent.mm.modelsimple")
                     matcher {
@@ -70,13 +70,13 @@ object BlockTypingReportHook {
             }
         }.onFailure {
             xlog("DexKit MMTypingSend find failed: ${it.message}")
-        }.getOrDefault(false)
+        }.getOrNull() ?: false
     }
 
     private fun installBySignallingFallback(context: Context, classLoader: ClassLoader, modulePath: String?) {
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 val methodsData = bridge.findMethod {
                     matcher {
                         usingStrings("[doDirectSend] mChattingContext is null!")

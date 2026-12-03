@@ -3,7 +3,7 @@ package io.github.lovkem1.okk.core.compat
 import android.content.Context
 import android.util.Log
 import io.github.lovkem1.okk.core.hooks.ModuleLog
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 
 /**
  * 运行全部功能探针，生成 [CompatReport]。

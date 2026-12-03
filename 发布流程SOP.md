@@ -23,11 +23,18 @@
 
 | 项 | 位置 | 当前值 |
 |---|---|---|
-| versionCode | `app/build.gradle.kts` → `defaultConfig.versionCode` | `18` |
-| versionName | 同上 → `versionName` | `1.2.6` |
-| Release tag | 收录仓 | `18-1.2.6`（= VersionCode-VersionName） |
+| versionCode | `app/build.gradle.kts` → `defaultConfig.versionCode` | `36` |
+| versionName | 同上 → `versionName` | `1.2.80` |
+| Release tag | 收录仓 | `36-1.2.80`（= VersionCode-VersionName） |
 
 **每次发版必须同时递增 versionCode 和 versionName，tag 用新的组合。** 旧 tag 一律不要复用。
+
+> ⚠️ 本表为人工维护，易漂移。发版前务必用以下命令断言 tag 与代码一致：
+> `grep 'versionCode =' app/build.gradle.kts && grep 'versionName =' app/build.gradle.kts`，
+> 并与本表比对；不一致时以代码为准并更新本表。
+>
+> **API 102 迁移注意**：`minApiVersion/targetApiVersion` 已升为 `102`，`module.prop` 含
+> `autoHotReload=true`。仅 LSPosed 2.0.3+ / Vector 2.2+ 可加载，旧框架用户需升级框架。
 
 ---
 
@@ -59,9 +66,19 @@ $env:OKK_STORE_PASSWORD = "<见密钥管理文档>"
 $env:OKK_KEY_ALIAS = "okk"
 $env:OKK_KEY_PASSWORD = "<见密钥管理文档>"
 
+# 正式证书指纹（LegitCheck 用）：由 keystore 现场提取，不要硬编码/手抄
+# 一键打包脚本 pack.ps1 会自动提取；手动 gradle 编译时按下行设置
+$env:OKK_EXPECTED_SHA256 = (keytool -list -v -keystore $env:OKK_STORE_FILE -storepass $env:OKK_STORE_PASSWORD -alias $env:OKK_KEY_ALIAS |
+    Select-String "SHA256:" | Select-Object -First 1).Line -replace '.*SHA256:\s*', '' -replace ':', ''
+
 Set-Location "E:\GJ\WORKBUDDY\OKK"
 & "E:\GJ\WORKBUDDY\tools\gradle-9.6.1\bin\gradle.bat" :app:assembleRelease
 ```
+
+> **签名指纹不写死**：`LegitCheck.EXPECTED_SHA256` 已改为构建时读取环境变量 `OKK_EXPECTED_SHA256`
+> （经 `loader/build.gradle.kts` 注入 `BuildConfig.EXPECTED_SIGN_SHA256`）。
+> `pack.ps1` / `build-custom.ps1` 会自动用 keytool 从 keystore 提取，无需手填，指纹永远跟着 keystore 走。
+> 未注入时 LegitCheck 跳过官方比对并打告警放行——**正式发版必须注入**，否则失去防重签能力。
 
 产物：`app\build\outputs\apk\release\app-release.apk`（R8 混淆 + 资源裁剪，约 5.5 MB）。
 复制到 `output\OKK-<versionName>-release.apk` 备用。
@@ -167,6 +184,8 @@ LSPosed 模块仓库 App 的「主页」「源码」「协作者」**不读 GitH
 | 1.2.67（升级保留旧状态，内部调试） | 23 | 未发（跳过） | 未发（跳过） | io.github.lovkem1.okk | 正式（V2，SHA256 8ee9d514…） |
 | 1.2.68（默认开启 7 项 + 配置迁移 v4 + 修改记录写库修复） | 24 | `v1.2.68`（已发） | `24-1.2.68`（已发） | io.github.lovkem1.okk | 正式（V2，SHA256 8ee9d514…） |
 | 1.2.69（适配微信 8.0.80 + 保留老用户配置 + 主题壁纸/存储重定向暂不适配） | 25 | `v1.2.69`（已发） | `25-1.2.69`（已发） | io.github.lovkem1.okk | 正式（V2，SHA256 8ee9d514…） |
+| 1.2.70–1.2.79（内部迭代：热更新、启动卡死、UI 修复、侧边栏试验） | 26–35 | 未发（跳过） | 未发（跳过） | io.github.lovkem1.okk | 正式（V2，SHA256 8ee9d514…） |
+| 1.2.80（更名 Lokk + 移除侧边栏 + 朋友圈视频不自动播放 + 广告拦截修复 + 群成员头衔可配色） | 36 | `v1.2.80`（已发） | `36-1.2.80`（已发） | io.github.lovkem1.okk | 正式（V2，SHA256 8ee9d514…） |
 
 > 源码仓用 `v` 前缀（历史惯例），收录仓用官方 `VersionCode-VersionName` 格式，两仓 tag 刻意不同。
 > 源码仓无发行版时不会发生"重复推送"——两仓各自独立建 Release，源码仓是源码+文档+源码版 APK，收录仓只放 README+同一份 APK。

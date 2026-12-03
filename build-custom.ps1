@@ -1,4 +1,4 @@
-# OKK 定制版一键构建（6 项消息保护功能 · 微信 8.0.79）
+﻿# OKK 定制版一键构建（6 项消息保护功能 · 微信 8.0.79）
 # 与仓库自带 pack.ps1 的区别：自动探测 Android SDK / adb，不依赖作者本机硬编码路径。
 #
 # 用法（PowerShell）:
@@ -42,6 +42,28 @@ $sdkPath = $sdk -replace '\\', '/'
 "sdk.dir=$sdkPath" | Set-Content -Path $lp -Encoding ascii
 Write-Host "==> wrote local.properties"
 
+# ── 自动注入正式证书指纹 ────────────────────────────────────────
+# 与 pack.ps1 一致：优先外部显式值，否则从 keystore 现场提取，避免指纹与 keystore 漂移。
+if (-not $env:OKK_EXPECTED_SHA256 -and $env:OKK_STORE_FILE -and $env:OKK_STORE_PASSWORD -and $env:OKK_KEY_ALIAS) {
+    $keytool = $null
+    if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin\keytool.exe"))) {
+        $keytool = Join-Path $env:JAVA_HOME "bin\keytool.exe"
+    } else {
+        $kt = Get-Command keytool -ErrorAction SilentlyContinue
+        if ($kt) { $keytool = $kt.Source }
+    }
+    if ($keytool) {
+        $storePath = $env:OKK_STORE_FILE
+        if (-not (Test-Path $storePath)) { $storePath = Join-Path $Root $env:OKK_STORE_FILE }
+        $ktOut = & $keytool -list -v -keystore $storePath -storepass $env:OKK_STORE_PASSWORD -alias $env:OKK_KEY_ALIAS 2>&1
+        $fpLine = ($ktOut | Select-String "SHA256:" | Select-Object -First 1).Line
+        if ($fpLine -and $fpLine -match "SHA256:\s*([0-9A-Fa-f:]+)") {
+            $env:OKK_EXPECTED_SHA256 = $Matches[1].Replace(":", "").ToUpperInvariant()
+            Write-Host "==> injected OKK_EXPECTED_SHA256 from keystore: $($env:OKK_EXPECTED_SHA256)"
+        }
+    }
+}
+
 Push-Location $Root
 try {
     if ($Debug) {
@@ -52,11 +74,23 @@ try {
         $srcRel = "app\build\outputs\apk\release\app-release.apk"
     }
 
-    Write-Host "==> gradlew $task"
-    if ($IsWindows -or $env:OS -eq "Windows_NT") {
-        & .\gradlew.bat $task.Split()
+    # 优先用系统 gradle（CI 与本机安装均走此路径）；仓库未附带 gradle-wrapper.jar，
+    # 只有在本机确实存在 wrapper jar 时才回退到 gradlew。
+    $gradleCmd = Get-Command gradle -ErrorAction SilentlyContinue
+    if ($gradleCmd) {
+        Write-Host "==> gradle $task"
+        & $gradleCmd.Source $task.Split() --no-daemon
     } else {
-        & .\gradlew $task.Split()
+        $wrapperJar = Join-Path $Root "gradle\wrapper\gradle-wrapper.jar"
+        if (-not (Test-Path $wrapperJar)) {
+            throw "未找到 gradle-wrapper.jar，且系统 PATH 无 gradle。请安装 Gradle 9.6.1 或补全 wrapper jar。"
+        }
+        Write-Host "==> gradlew $task"
+        if ($IsWindows -or $env:OS -eq "Windows_NT") {
+            & .\gradlew.bat $task.Split()
+        } else {
+            & .\gradlew $task.Split()
+        }
     }
     if ($LASTEXITCODE -ne 0) { throw "Gradle build failed: $LASTEXITCODE" }
 

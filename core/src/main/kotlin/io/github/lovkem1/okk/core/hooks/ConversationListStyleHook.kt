@@ -19,9 +19,9 @@ import android.widget.ListView
 import android.widget.TextView
 import io.github.lovkem1.okk.core.R
 import io.github.lovkem1.okk.core.compat.DexKitSupport
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Collections
@@ -157,7 +157,6 @@ object ConversationListStyleHook {
                     }.getOrNull()
 
                     val isPinned = if (item != null) SwipeDeleteKeepHook.isPinnedConversation(item) else false
-                    xlog("hookAdapter after getView: pos=$pos itemClass=${item?.javaClass?.name} isPinned=$isPinned")
                     onAdapterGetView(view, item)
                 }
             })

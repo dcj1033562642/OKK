@@ -37,9 +37,9 @@ import io.github.lovkem1.okk.core.compat.FeatureProbeCatalog
 import io.github.lovkem1.okk.core.compat.ProbeLevel
 import io.github.lovkem1.okk.core.compat.ProbeResult
 import io.github.lovkem1.okk.core.startup.FeatureHookRegistry
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -422,7 +422,7 @@ object CompatCheckUi {
                 }
             }
             badgeBox.addView(TextView(host).apply {
-                text = "OKK"
+                text = "Lokk"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
@@ -441,7 +441,7 @@ object CompatCheckUi {
             }
             titleCol.addView(label("功能适配检测", 17, true, textMain))
             titleCol.addView(space(2))
-            titleCol.addView(label("OKK 探针实时深度匹配中", 11, false, textSub))
+            titleCol.addView(label("Lokk 探针实时深度匹配中", 11, false, textSub))
             headerRow.addView(titleCol)
 
             val percentCol = LinearLayout(host).apply {

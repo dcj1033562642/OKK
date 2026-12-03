@@ -1,6 +1,6 @@
 package io.github.lovkem1.okk.core.hooks
 
-import de.robv.android.xposed.XSharedPreferences
+import io.github.lovkem1.okk.core.xposed.XSharedPreferences
 import java.util.concurrent.atomic.AtomicReference
 
 /**

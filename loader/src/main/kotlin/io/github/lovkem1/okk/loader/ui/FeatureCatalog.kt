@@ -54,7 +54,7 @@ object FeatureCatalog {
         FeatureDescriptor("quote_delete_clear", "删除键清引用", "输入框为空时按删除键取消引用", FeatureCategory.Chat, defaultOn = false),
         FeatureDescriptor("swipe_delete_keep", "左滑删除存记录", "会话列表左滑删除仅在列表移除，保留聊天记录", FeatureCategory.Chat, defaultOn = false),
         FeatureDescriptor("edit_message", "长按修改消息", "仅修改本地显示文本，对方不可见", FeatureCategory.Chat, defaultOn = true),
-        FeatureDescriptor("member_title", "群员头衔", "群昵称旁显示群主/管理员/成员徽章", FeatureCategory.Chat, defaultOn = false, hasConfig = true),
+        FeatureDescriptor("member_title", "群员头衔", "群昵称旁显示群主/管理员/成员徽章，可自定义文案与配色", FeatureCategory.Chat, defaultOn = false, hasConfig = true),
         FeatureDescriptor("real_name_tail", "实名信息", "群聊/个人聊天界面补充显示实名", FeatureCategory.Chat, defaultOn = false),
         FeatureDescriptor("detail_enabled", "消息底部时间", "消息旁显示精细发送时间", FeatureCategory.Chat, defaultOn = false, hasConfig = true),
         FeatureDescriptor("input_stats_enabled", "输入框统计", "输入框实时统计当日已发消息数", FeatureCategory.Chat, defaultOn = false, hasConfig = true),
@@ -64,7 +64,8 @@ object FeatureCatalog {
     private val momentsFeatures = listOf(
         FeatureDescriptor("anti_moments_delete", "朋友圈防删除", "好友动态删除后本地仍可见", FeatureCategory.Moments, defaultOn = true),
         FeatureDescriptor("anti_moments_comment_revoke", "朋友圈评论防撤回", "对方删除评论后本地保留", FeatureCategory.Moments, defaultOn = true),
-        FeatureDescriptor("remove_moments_ads", "去除朋友圈广告", "自动拦截朋友圈 ADInfo 广告", FeatureCategory.Moments, defaultOn = true)
+        FeatureDescriptor("remove_moments_ads", "去除朋友圈广告", "自动拦截朋友圈 ADInfo 广告", FeatureCategory.Moments, defaultOn = true),
+        FeatureDescriptor("disable_moments_video_autoplay", "朋友圈视频不自动播放", "刷朋友圈时视频只在点击后才播放", FeatureCategory.Moments, defaultOn = true)
     )
 
     private val beautyFeatures = listOf(
@@ -76,7 +77,6 @@ object FeatureCatalog {
         FeatureDescriptor("hide_home_divider", "屏蔽首页分割线", "隐藏会话行之间的细分割线", FeatureCategory.Beauty, defaultOn = false),
         FeatureDescriptor("conv_card_enabled", "会话列表美化", "会话左右两侧回缩边距与圆角美化", FeatureCategory.Beauty, defaultOn = false, hasConfig = true),
         FeatureDescriptor("profile_id", "资料页显示 ID", "联系人与群资料页补充显示 wxid", FeatureCategory.Beauty, defaultOn = false),
-        FeatureDescriptor("home_avatar_entry", "侧边栏", "右滑开启侧边栏", FeatureCategory.Beauty, defaultOn = false),
         FeatureDescriptor("bubble_enabled", "气泡皮肤", "使用自定义 9.png 气泡皮肤", FeatureCategory.Beauty, defaultOn = false, hasConfig = true),
         FeatureDescriptor("round_avatar_enabled", "圆形头像", "自定义头像圆角度（方圆/全圆）", FeatureCategory.Beauty, defaultOn = false, hasConfig = true),
         FeatureDescriptor(ThemeWallpaperConfig.KEY_ENABLED, "主题壁纸", "主界面/设置背景壁纸与透明度", FeatureCategory.Beauty, defaultOn = false, hasConfig = true),

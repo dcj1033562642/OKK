@@ -2,7 +2,7 @@ package io.github.lovkem1.okk.core.compat
 
 import android.content.Context
 import android.util.Log
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicReference
 
@@ -38,7 +38,7 @@ object WeChatSelfUser {
         val fromClass = resolveFromConfigClass(classLoader, context, modulePath)
         if (fromClass.isNotBlank()) {
             cached.set(fromClass)
-            xlog("resolved=$fromClass")
+            xlog("resolved user id len=${fromClass.length}")
             return fromClass
         }
         return ""
@@ -94,13 +94,13 @@ object WeChatSelfUser {
 
         // 排序：含非 ASCII > 大小写混合 > 其他；同时排除微信号特征
         val nickCandidates = candidates.filterNot { isWechatId(it) }
-        xlog("nickname candidates=" + candidates.joinToString("|") { it.take(20) })
+        xlog("nickname candidates count=${candidates.size} lens=${candidates.joinToString(",") { it.length.toString() }}")
         val best = nickCandidates.firstOrNull { it.any { ch -> ch.code > 127 } }
             ?: nickCandidates.firstOrNull { it.any { it.isUpperCase() } && it.any { it.isLowerCase() } }
             ?: nickCandidates.firstOrNull()
         if (best != null) {
             cachedNickname.set(best)
-            xlog("resolved nickname=$best")
+            xlog("resolved nickname len=${best.length}")
             return best
         }
         return ""

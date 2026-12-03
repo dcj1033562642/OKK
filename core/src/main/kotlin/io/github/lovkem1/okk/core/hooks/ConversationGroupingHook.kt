@@ -16,9 +16,9 @@ import io.github.lovkem1.okk.core.R
 import io.github.lovkem1.okk.core.compat.DexKitSupport
 import io.github.lovkem1.okk.core.hooks.ui.StyledDialogs
 import io.github.lovkem1.okk.core.hooks.ui.wekit.ConversationTabsView
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -200,7 +200,7 @@ object ConversationGroupingHook {
         val now = SystemClock.uptimeMillis()
         if (now - lastSqlLogTime >= 2000L) {
             lastSqlLogTime = now
-            xlog("$kind rewritten: $sql -> $rewritten")
+            xlog("$kind rewritten (sqlLen=${sql.length} -> ${rewritten.length})")
         }
     }
 

@@ -14,7 +14,7 @@ import bsh.NameSpace
 import io.github.lovkem1.okk.core.compat.DexKitSupport
 import io.github.lovkem1.okk.core.compat.WeChatSelfUser
 import io.github.lovkem1.okk.core.hooks.PublicConfigStore
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import org.json.JSONArray
 import java.io.File
 import java.io.FileInputStream
@@ -655,15 +655,15 @@ object JavaScriptEngine {
             nameSpace.importPackage("android.widget")
             nameSpace.importPackage("android.app")
             nameSpace.importPackage("io.github.lovkem1.okk.core.hooks.plugins")
-            nameSpace.importPackage("de.robv.android.xposed")
-            
+            nameSpace.importPackage("io.github.lovkem1.okk.core.xposed")
+
             // Pre-inject Class objects (align with Hchat)
             setVariable("FieldClass", java.lang.reflect.Field::class.java, false)
             setVariable("MethodClass", java.lang.reflect.Method::class.java, false)
             setVariable("ConstructorClass", java.lang.reflect.Constructor::class.java, false)
-            setVariable("XposedBridgeClass", de.robv.android.xposed.XposedBridge::class.java, false)
-            setVariable("XposedHelpersClass", de.robv.android.xposed.XposedHelpers::class.java, false)
-            setVariable("XC_MethodHookClass", de.robv.android.xposed.XC_MethodHook::class.java, false)
+            setVariable("XposedBridgeClass", io.github.lovkem1.okk.core.xposed.XposedBridge::class.java, false)
+            setVariable("XposedHelpersClass", io.github.lovkem1.okk.core.xposed.XposedHelpers::class.java, false)
+            setVariable("XC_MethodHookClass", io.github.lovkem1.okk.core.xposed.XC_MethodHook::class.java, false)
 
             // ===== BshMethod: 日志与 Toast =====
             setMethod(
@@ -1007,25 +1007,27 @@ object JavaScriptEngine {
         }
     }
 
+    /** 脚本里沿用的 legacy 包名映射到 OKK 自有兼容层。 */
+    private fun mapScriptClassName(name: String, compatPackage: String): String =
+        if (name.startsWith("de.robv.android.xposed.")) {
+            compatPackage + name.removePrefix("de.robv.android.xposed")
+        } else name
+
     fun reloadAll(classLoader: ClassLoader? = null) {
         val hostCl = classLoader ?: cachedClassLoader ?: return
         cachedClassLoader = hostCl
 
         val moduleCl = JavaScriptEngine::class.java.classLoader ?: ClassLoader.getSystemClassLoader()
 
-        // 动态获取当前环境真实的 Xposed 包名（LSPosed 为了安全可能重命名了包名）
-        val xposedRealName = de.robv.android.xposed.XC_MethodHook::class.java.name
-        val xposedRealPackage = xposedRealName.substringBeforeLast(".XC_MethodHook")
-        xlog("[CombinedCl] Detected real Xposed package name: $xposedRealPackage")
+        // OKK 的 Xposed 兼容层在自有包 io.github.lovkem1.okk.core.xposed（API 102 起不再依赖框架 legacy API），
+        // 脚本中的 de.robv.android.xposed.* 仍按兼容别名映射到该自有包。
+        val xposedRealPackage = "io.github.lovkem1.okk.core.xposed"
+        xlog("[CombinedCl] Xposed compat package: $xposedRealPackage")
 
         // HybridClassLoader: Module 优先（Xposed/bsh/okhttp/fastjson 等），兜底走宿主 WeChat
-        // 并在运行时动态把脚本里的 de.robv.android.xposed 重映射到当前真实的混淆包名
         val combinedCl = object : ClassLoader(hostCl) {
             override fun loadClass(name: String, resolve: Boolean): Class<*> {
-                var targetName = name
-                if (name.startsWith("de.robv.android.xposed.")) {
-                    targetName = name.replace("de.robv.android.xposed", xposedRealPackage)
-                }
+                val targetName = mapScriptClassName(name, xposedRealPackage)
 
                 // 强制从 moduleCl/编译依赖包 解析以下包
                 val forceModule = targetName.startsWith(xposedRealPackage) ||
@@ -1053,10 +1055,7 @@ object JavaScriptEngine {
             }
 
             override fun findClass(name: String): Class<*> {
-                var targetName = name
-                if (name.startsWith("de.robv.android.xposed.")) {
-                    targetName = name.replace("de.robv.android.xposed", xposedRealPackage)
-                }
+                val targetName = mapScriptClassName(name, xposedRealPackage)
                 return try {
                     moduleCl.loadClass(targetName)
                 } catch (e: ClassNotFoundException) {

@@ -11,9 +11,9 @@ import android.widget.BaseAdapter
 import android.widget.ListAdapter
 import android.widget.ListView
 import io.github.lovkem1.okk.core.compat.DexKitSupport
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap

@@ -27,6 +27,9 @@ internal object MessageTimeLayoutPolicy {
 
     fun insertIndexBelowAnchor(childCount: Int, anchorIndex: Int, existingTimeIndex: Int): Int {
         if (anchorIndex < 0) return childCount
+        // 时间已在锚点正下方紧邻 → 无需搬动。
+        // 返回 -1 让调用方走"仅更新文本/样式、不动位置"的路径，避免无谓的 remove/add 造成闪烁。
+        if (existingTimeIndex == anchorIndex + 1) return -1
         return if (existingTimeIndex in 0..anchorIndex) {
             anchorIndex
         } else {

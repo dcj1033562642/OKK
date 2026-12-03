@@ -5,9 +5,9 @@ import android.content.Context
 import android.os.Build
 import android.os.Process
 import android.util.Log
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Method
@@ -33,7 +33,18 @@ object AntiRevokeHook {
     private val messageCache = ConcurrentHashMap<Long, OriginalMessage>()
     /** talker:msgSvrId → 原消息（） */
     private val messageKeyCache = ConcurrentHashMap<String, OriginalMessage>()
-    private val messageObjectCache = ConcurrentHashMap<Long, Any>()
+    private val messageObjectCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Long, Any>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Any>?): Boolean = size > 1200
+        }
+    )
+
+    /** 路径 → 是否来自 modelimage 内部调用；避免每次生成完整栈快照。 */
+    private val mediaPathCallerCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 512
+        }
+    )
 
     @Volatile
     private var sendTipMethod: Method? = null
@@ -75,7 +86,7 @@ object AntiRevokeHook {
 
         runCatching {
             loadDexKitNative(context, modulePath)
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 hookDoRevokeByDexKit(bridge, classLoader)
                 hookSendTipByDexKit(bridge, classLoader)
             }
@@ -174,7 +185,7 @@ object AntiRevokeHook {
                     )
                 }
                 param.result = null
-                xlog("BLOCKED source revoke serverId=$serverId talker=$talker self=$self")
+                xlog("BLOCKED source revoke serverId=$serverId talkerLen=${talker.length} self=$self")
             }
         })
         xlog("hooked source revoke via $label")
@@ -239,7 +250,10 @@ object AntiRevokeHook {
                     if (!AppFeatureConfig.load().mediaProtect) return
                     val path = firstStringField(param.thisObject) ?: return
                     if (!shouldProtectMediaPath(path)) return
-                    if (Thread.currentThread().stackTrace.any { it.className.contains("modelimage") }) return
+                    val fromModelImage = mediaPathCallerCache.getOrPut(path) {
+                        Thread.currentThread().stackTrace.any { it.className.contains("modelimage") }
+                    }
+                    if (fromModelImage) return
                     param.result = true
                     xlog("PROTECTED media path: ${path.takeLast(80)}")
                 }

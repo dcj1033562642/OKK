@@ -3,8 +3,8 @@ package io.github.lovkem1.okk.core.hooks.plugins
 import android.content.Context
 import io.github.lovkem1.okk.core.compat.DexKitSupport
 import io.github.lovkem1.okk.core.hooks.PublicConfigStore
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.lang.reflect.Method
 
 object JavaPluginHook {
@@ -119,7 +119,7 @@ object JavaPluginHook {
                                     if (text.isNotEmpty()) {
                                         val intercepted = JavaScriptEngine.executeAllOnClickSendBtn(text)
                                         if (intercepted) {
-                                            XposedBridge.log("[$TAG] Send button intercepted by script: text='$text'")
+                                            XposedBridge.log("[$TAG] Send button intercepted by script: textLen=${text?.length ?: 0}")
                                             clearChatFooterLastText(chatFooter)
                                             param.result = null
                                         }

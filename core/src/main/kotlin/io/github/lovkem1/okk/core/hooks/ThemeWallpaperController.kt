@@ -22,7 +22,7 @@ import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -474,8 +474,15 @@ object ThemeWallpaperController {
 
     private fun installDecorBackgroundCleaner(decor: ViewGroup) {
         if (rowCleaners.containsKey(decor)) return
+        // 性能：原先每帧递归遍历 14 层 × 60 子 View，开启壁纸时持续掉帧。
+        // 改为节流：同一 decor 每 500ms 最多清理一次，且仅首帧与布局变化时执行。
+        var lastCleanAt = 0L
         val cleaner = ViewTreeObserver.OnPreDrawListener {
-            if (ThemeWallpaperConfig.isEnabled() && decor.isAttachedToWindow) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (ThemeWallpaperConfig.isEnabled() && decor.isAttachedToWindow &&
+                now - lastCleanAt >= 500L
+            ) {
+                lastCleanAt = now
                 clearSpecificLauncherBackgrounds(decor, 0)
             }
             true

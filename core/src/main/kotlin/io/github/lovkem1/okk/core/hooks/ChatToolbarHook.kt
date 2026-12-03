@@ -19,9 +19,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.lovkem1.okk.core.compat.DexKitSupport
 import io.github.lovkem1.okk.core.hooks.ui.StyledDialogs
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Method
@@ -734,7 +734,7 @@ object ChatToolbarHook {
 
     private fun xlog(msg: String) {
         runCatching { android.util.Log.i(TAG, msg) }
-        runCatching { de.robv.android.xposed.XposedBridge.log("[$TAG] $msg") }
+        runCatching { io.github.lovkem1.okk.core.xposed.XposedBridge.log("[$TAG] $msg") }
         ModuleLog.d("$TAG: $msg")
     }
 }

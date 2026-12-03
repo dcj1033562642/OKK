@@ -20,8 +20,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.lovkem1.okk.core.compat.DexKitSupport
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
@@ -300,7 +300,6 @@ object SwipeDeleteKeepHook {
             val flag = runCatching { (cached.get(conversation) as? Number)?.toLong() }.getOrNull()
             if (flag != null) {
                 val isPinned = (flag > 0L) && ((flag and 0x4000000000000000L != 0L) || (flag and -0x1000000000000000L != 0L))
-                xlog("isPinnedConversation clazz=${clazz.simpleName} cached=${cached.name} flag=$flag -> pinned=$isPinned")
                 return isPinned
             }
         }
@@ -706,7 +705,7 @@ object SwipeDeleteKeepHook {
                             }
                         }
                     }
-                    xlog("deleteMsgByTalker invoked for talker=$talker")
+                    xlog("deleteMsgByTalker invoked talkerLen=${talker?.length ?: 0}")
                 }
             }.onFailure {
                 xlog("deleteMsgByTalker fail: ${it.message}")
@@ -718,7 +717,7 @@ object SwipeDeleteKeepHook {
                 ContactDisplayNames.execSql("DELETE FROM rconversation WHERE username = ?", arrayOf(talker))
             }
 
-            xlog("executeHideConversation handled=$handled for talker=$talker")
+            xlog("executeHideConversation handled=$handled talkerLen=${talker?.length ?: 0}")
         } catch (t: Throwable) {
             xlog("executeHideConversation error: ${t.message}")
         }

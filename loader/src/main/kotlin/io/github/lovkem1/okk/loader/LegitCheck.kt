@@ -20,9 +20,15 @@ import java.io.File
 object LegitCheck {
     private const val TAG = "OKK-Legit"
 
-    // 正式签名的 SigningCert.SHA256（证书指纹，非私钥，可安全硬编码）
-    private const val EXPECTED_SHA256 =
-        "58952704A74D496BF4C008DA7974725D049B04A827CE208C84885A4F260324B6"
+    // 正式签名证书 SHA256：构建时由环境变量 OKK_EXPECTED_SHA256 注入
+    // （见 loader/build.gradle.kts，不再硬编码，避免与 keystore / SOP 记录漂移）。
+    // 允许带冒号或大小写混写，统一归一化为「大写、无冒号」后比对；为空则跳过官方证书比对。
+    private val EXPECTED_SHA256: String =
+        runCatching { io.github.lovkem1.okk.loader.BuildConfig.EXPECTED_SIGN_SHA256 }
+            .getOrDefault("")
+            .replace(":", "")
+            .trim()
+            .uppercase()
 
     /** 构建时注入：是否放行自定义签名（见 loader/build.gradle.kts + gradle.properties） */
     private val ALLOW_CUSTOM_SIGNATURE: Boolean =
@@ -59,7 +65,7 @@ object LegitCheck {
                 xlog("cannot read APK signature -> allow")
                 true
             }
-            readResult.equals(EXPECTED_SHA256, ignoreCase = true) -> {
+            EXPECTED_SHA256.isNotEmpty() && readResult.equals(EXPECTED_SHA256, ignoreCase = true) -> {
                 xlog("signature MATCH official sha256=$readResult")
                 true
             }
@@ -67,6 +73,12 @@ object LegitCheck {
                 readResult.equals(customSha, ignoreCase = true) -> {
                 // 精确匹配构建时配置的可信自定义证书
                 xlog("signature MATCH custom sha256=$readResult")
+                true
+            }
+            EXPECTED_SHA256.isEmpty() && customSha.isBlank() && !ALLOW_CUSTOM_SIGNATURE -> {
+                // 未注入正式指纹、也未配置自定义指纹、且未放行 -> 无法判定，放行并告警（避免误伤）。
+                // 正式发布包必须通过 OKK_EXPECTED_SHA256 注入指纹，否则失去防重签能力。
+                xlog("EXPECTED_SIGN_SHA256 not injected -> allow (release build should set OKK_EXPECTED_SHA256) got=$readResult")
                 true
             }
             ALLOW_CUSTOM_SIGNATURE -> {
@@ -86,7 +98,7 @@ object LegitCheck {
 
     private fun xlog(msg: String) {
         runCatching {
-            de.robv.android.xposed.XposedBridge.log("[$TAG] $msg")
+            io.github.lovkem1.okk.core.xposed.XposedBridge.log("[$TAG] $msg")
         }
     }
 

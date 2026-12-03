@@ -12,9 +12,9 @@ object FeatureProbeCatalog {
     /** 与 [all] 顺序一致的展示名（进度条 1/N 用） */
     val titles: List<String> = listOf(
         "设置入口", "加号菜单入口", "隐藏首页分隔线", "折叠顶栏", "底栏图标", "悬浮底栏",
-        "圆角头像", "首页头像入口", "侧边栏", "悬浮快捷入口", "主题壁纸", "防撤回", "聊天增强",
+        "圆角头像", "首页头像入口", "悬浮快捷入口", "主题壁纸", "防撤回", "聊天增强",
         "禁止输入状态", "删除清引用", "修改消息", "输入统计", "朋友圈防删", "朋友圈评论防撤回",
-        "朋友圈广告", "资料页 ID", "实名尾字", "群员头衔", "禁用热更新",
+        "朋友圈广告", "视频不自动播放", "资料页 ID", "实名尾字", "群员头衔", "禁用热更新",
         "虚拟定位", "PC 自动登录", "系统相机", "通话无限制", "聊天工具栏", "会话列表卡片",
         "密友功能", "地图选点", "下载重定向", "会话分组", "左滑删除存记录",
         "视频号下载", "Java脚本"
@@ -94,32 +94,6 @@ object FeatureProbeCatalog {
         },
         p("RoundAvatar", "圆角头像") { _ ->
             OK("通用 Bitmap 路径")
-        },
-        p("HomeAvatar", "首页头像入口") { ctx ->
-            val launcher = ctx.methodByStrings("MicroMsg.LauncherUI") ||
-                ctx.classExists(WeChatClassNames.LAUNCHER_UI) ||
-                ctx.classByStrings("MicroMsg.LauncherUI")
-            val self = ctx.classByStrings("MicroMsg.ConfigStorageLogic") ||
-                ReflectCompat.findClass("iy0.z1", ctx.classLoader) != null ||
-                ctx.classByStrings("get userinfo fail")
-            when {
-                launcher && self -> OK("LauncherUI + 用户信息")
-                launcher -> PARTIAL("有主界面，用户信息特征弱")
-                else -> FAIL("无主界面")
-            }
-        },
-        p("HomeSideDrawer", "侧边栏") { ctx ->
-            // 侧边栏由 HomeAvatar 入口打开：LauncherUI + 用户信息特征齐备即认为可注入
-            val launcher = ctx.methodByStrings("MicroMsg.LauncherUI") ||
-                ctx.classExists(WeChatClassNames.LAUNCHER_UI) ||
-                ctx.classByStrings("MicroMsg.LauncherUI")
-            val self = ctx.classByStrings("MicroMsg.ConfigStorageLogic") ||
-                ctx.classByStrings("get userinfo fail")
-            when {
-                launcher && self -> OK("LauncherUI + 用户信息")
-                launcher -> PARTIAL("有主界面，用户信息特征弱")
-                else -> FAIL("无主界面")
-            }
         },
         p("FloatingQuickEntry", "悬浮快捷入口") { ctx ->
             val launcher = ctx.classExists(WeChatClassNames.LAUNCHER_UI) ||
@@ -226,6 +200,23 @@ object FeatureProbeCatalog {
                 ctx.classExists(WeChatClassNames.LAUNCHER_UI)
             ) OK("朋友圈/主界面锚点")
             else FAIL("无锚点")
+        },
+        p("MomentsAutoPlayOff", "朋友圈视频不自动播放") { ctx ->
+            // 定位方式 = WeKit 同源：dex 里的字符串常量（"checkAutoPlay" / "SnsAutoPlayUtil"），
+            // 类名在 8.0.79 上已对不上，所以「类不存在」不能判定为 FAIL。
+            val byDex = ctx.methodByStrings("checkAutoPlay", "SnsAutoPlayUtil") ||
+                ctx.methodByStrings("checkAutoPlay") ||
+                ctx.methodByStrings("SnsAutoPlayUtil")
+            val byName = ctx.anyClass(
+                "com.tencent.mm.plugin.sns.util.SnsAutoPlayUtil",
+                "com.tencent.mm.plugin.sns.ui.improve.util.ImproveAutoPlayManager",
+                "com.tencent.mm.plugin.sns.ui.improve.util.ImproveAutoPlayManager\$autoPlay\$2"
+            )
+            when {
+                byDex -> OK("DexKit 字符串锚点 checkAutoPlay")
+                byName -> PARTIAL("仅类名锚点，运行期按类扫描")
+                else -> PARTIAL("运行期按 DexKit + 类名双路定位")
+            }
         },
         p("ProfileId", "资料页 ID") { ctx ->
             when {

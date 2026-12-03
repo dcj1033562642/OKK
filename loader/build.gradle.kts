@@ -19,6 +19,18 @@ android {
             "CUSTOM_SIGN_SHA256",
             "\"${project.findProperty("okk.customSignSha256")?.toString().orEmpty()}\""
         )
+        // 正式证书 SHA256：由环境变量 OKK_EXPECTED_SHA256 注入（不写死进源码，避免与 keystore 漂移）。
+        // 优先级：环境变量 > gradle 属性 okk.expectedSignSha256 > 空。
+        // 为空时 LegitCheck 跳过官方证书比对（仅靠 ALLOW_CUSTOM_SIGNATURE / CUSTOM_SIGN_SHA256 判定）。
+        val expectedSignSha256 = project.providers.environmentVariable("OKK_EXPECTED_SHA256").orNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: project.providers.gradleProperty("okk.expectedSignSha256").orNull?.trim().orEmpty()
+        buildConfigField(
+            "String",
+            "EXPECTED_SIGN_SHA256",
+            "\"${expectedSignSha256.replace("\"", "")}\""
+        )
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

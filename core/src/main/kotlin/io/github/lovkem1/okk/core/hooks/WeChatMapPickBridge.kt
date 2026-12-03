@@ -7,9 +7,9 @@ import android.os.Looper
 import android.os.Parcelable
 import android.util.Log
 import android.widget.Toast
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
 
@@ -28,7 +28,6 @@ object WeChatMapPickBridge {
     private const val TAG = "OKK-MapPick"
     private const val REDIRECT_UI = "com.tencent.mm.plugin.location.ui.RedirectUI"
     private const val EXTRA_MAP_VIEW_TYPE = "map_view_type"
-    private const val MAP_VIEW_TYPE = 8
     private const val EXTRA_K_LOCATION = "KLocationIntent"
     private const val REQUEST_CODE = 0xAC07
 
@@ -43,6 +42,14 @@ object WeChatMapPickBridge {
 
     fun install(classLoader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
+        // 虚拟定位已暂停：选点入口必须同步停掉。
+        // 拉起 RedirectUI 后微信会自己跳 SoSoProxyUI，缺必需 extra 时微信当场 NPE 闪退
+        // （java.lang.RuntimeException: Unable to start activity SoSoProxyUI），
+        // 所以这里连 hook 都不装，避免残留 pending 请求在 onResume 里把微信打崩。
+        if (io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(VirtualLocationConfig.KEY_ENABLED)) {
+            xlog("map pick bridge skipped: suspended (${io.github.lovkem1.okk.core.compat.FeatureSuspend.HINT})")
+            return
+        }
         hookActivityResume()
         hookActivityResult()
         xlog("map pick bridge installed")
@@ -87,7 +94,13 @@ object WeChatMapPickBridge {
                         picking.set(false)
                         if (resultCode != Activity.RESULT_OK) {
                             VirtualLocationConfig.clearMapPickRequest()
-                            xlog("map pick canceled")
+                            // 关键诊断：RedirectUI 返回 CANCELED 时需要知道它带了什么，
+                            // 否则无法判断是「模式号不对」还是「用户真取消」。
+                            xlog(
+                                "map pick canceled resultCode=$resultCode extras=" +
+                                    (data?.extras?.keySet()?.joinToString(",") ?: "null") +
+                                    " uri=${data?.data} flags=${data?.flags}"
+                            )
                             return
                         }
                         handleResult(activity, data)
@@ -100,6 +113,11 @@ object WeChatMapPickBridge {
     }
 
     private fun maybeLaunchPicker(activity: Activity) {
+        // 双保险：热重载前装下的旧 bridge 仍会跑到这里，暂停状态下一律不拉起 RedirectUI
+        if (io.github.lovkem1.okk.core.compat.FeatureSuspend.contains(VirtualLocationConfig.KEY_ENABLED)) {
+            if (VirtualLocationConfig.hasPendingMapPick()) VirtualLocationConfig.clearMapPickRequest()
+            return
+        }
         if (!VirtualLocationConfig.hasPendingMapPick()) return
         if (!picking.compareAndSet(false, true)) return
 
@@ -114,22 +132,25 @@ object WeChatMapPickBridge {
                 @Suppress("DEPRECATION")
                 activity.startActivityForResult(
                     Intent(activity, clazz).apply {
-                        putExtra(EXTRA_MAP_VIEW_TYPE, MAP_VIEW_TYPE)
+                        putExtra(EXTRA_MAP_VIEW_TYPE, VirtualLocationConfig.mapViewType())
                         // 传入初始中心点，避免地图依赖 GPS 定位失败导致“无法定位当前位置”
                         putExtra("kwebmap_slat", centerLat)
                         putExtra("kwebmap_lng", centerLon)
                     },
                     REQUEST_CODE
                 )
-                xlog("launched RedirectUI for map pick")
-                Toast.makeText(activity, "OKK：请在地图上选择位置", Toast.LENGTH_SHORT).show()
+                xlog(
+                    "launched RedirectUI for map pick " +
+                        "mode=${VirtualLocationConfig.mapViewType()} center=$centerLat,$centerLon"
+                )
+                Toast.makeText(activity, "Lokk：请在地图上选择位置", Toast.LENGTH_SHORT).show()
             }.onFailure {
                 picking.set(false)
                 VirtualLocationConfig.clearMapPickRequest()
                 xlog("launch RedirectUI failed: ${it.message}")
                 Toast.makeText(
                     activity,
-                    "OKK：打开微信地图失败 ${it.message}",
+                    "Lokk：打开微信地图失败 ${it.message}",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -140,7 +161,7 @@ object WeChatMapPickBridge {
         val pair = parseResult(data)
         if (pair == null) {
             VirtualLocationConfig.clearMapPickRequest()
-            Toast.makeText(activity, "OKK：解析地图结果失败", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, "Lokk：解析地图结果失败", Toast.LENGTH_SHORT).show()
             xlog("parse result failed data=$data")
             return
         }
@@ -148,7 +169,7 @@ object WeChatMapPickBridge {
         VirtualLocationConfig.writeMapPickResult(lat, lon)
         Toast.makeText(
             activity,
-            String.format("OKK：已选点 %.5f, %.5f", lat, lon),
+            String.format("Lokk：已选点 %.5f, %.5f", lat, lon),
             Toast.LENGTH_LONG
         ).show()
         xlog("map pick ok lat=$lat lon=$lon")
@@ -165,6 +186,8 @@ object WeChatMapPickBridge {
             val v = runCatching { data.extras?.get(key) }.getOrNull() ?: return@forEach
             parseFromObject(v)?.let { return it }
         }
+        // 兜底：整包字符串里搜 lat/lng（Parcelable 结构变化时仍有机会命中）
+        data.extras?.toString()?.let { parseLatLngString(it)?.let { p -> return p } }
         data.dataString?.let { parseLatLngString(it)?.let { p -> return p } }
         return null
     }

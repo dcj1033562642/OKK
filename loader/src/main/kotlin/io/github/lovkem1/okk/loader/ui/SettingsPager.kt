@@ -37,6 +37,7 @@ import com.composables.icons.materialsymbols.outlined.Label
 import com.composables.icons.materialsymbols.outlined.Delete_forever
 import com.composables.icons.materialsymbols.outlined.File_upload
 import com.composables.icons.materialsymbols.outlined.File_download
+import com.composables.icons.materialsymbols.outlined.Check_circle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -46,7 +47,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private const val VERSION = "1.2.68"
 private const val KEY_NIGHT = "night_mode"
 private const val KEY_NIGHT_FOLLOW = "night_mode_follow"
 
@@ -54,6 +54,7 @@ private const val KEY_NIGHT_FOLLOW = "night_mode_follow"
 fun SettingsPager(onDarkChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     var showResetDialog by remember { mutableStateOf(false) }
+    var showSupportDialog by remember { mutableStateOf(false) }
 
     // ── 外观配色 ──
     var follow by remember {
@@ -164,22 +165,23 @@ fun SettingsPager(onDarkChange: (Boolean) -> Unit) {
             val wxVer = remember {
                 runCatching { io.github.lovkem1.okk.core.compat.WeChatVersion.resolve(context) }.getOrNull()?.summary() ?: "未检测"
             }
-            val modBuild = remember {
-                runCatching {
-                    if (Build.VERSION.SDK_INT >= 28) {
-                        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-                    } else {
-                        @Suppress("DEPRECATION")
-                        context.packageManager.getPackageInfo(context.packageName, 0).versionCode.toLong()
-                    }
-                }.getOrDefault(0L)
+            val modVer = remember {
+                io.github.lovkem1.okk.core.utils.ModuleVersion.resolve(
+                    context, io.github.lovkem1.okk.loader.ModulePathHolder.modulePath
+                )
             }
             Card(modifier = Modifier.fillMaxWidth()) {
-                PrefArrow(title = "版本", summary = "v$VERSION (Build $modBuild)", icon = MaterialSymbols.Outlined.Label)
+                PrefArrow(title = "版本", summary = "v${modVer.first} (Build ${modVer.second})", icon = MaterialSymbols.Outlined.Label)
                 PrefArrow(title = "目标作用域", summary = "com.tencent.mm")
                 PrefArrow(title = "适配版本范围", summary = io.github.lovkem1.okk.core.compat.WeChatVersion.PRIMARY_RANGE_LABEL)
                 PrefArrow(title = "当前运行微信", summary = wxVer)
                 PrefArrow(title = "配置文件路径", summary = "/storage/emulated/0/Android/media/com.tencent.mm/OKK/")
+                BasicComponent(
+                    title = "支持开发",
+                    summary = "微信收款 · 支付宝收款码",
+                    startAction = { PrefIcon(MaterialSymbols.Outlined.Check_circle) },
+                    onClick = { showSupportDialog = true }
+                )
             }
         }
 
@@ -199,6 +201,11 @@ fun SettingsPager(onDarkChange: (Boolean) -> Unit) {
         }
 
         item(key = "bottom_spacer") { Spacer(Modifier.height(ContentBottomInset)) }
+    }
+
+    // ── 支持开发二级菜单 ──
+    if (showSupportDialog) {
+        SupportDevDialog(onDismiss = { showSupportDialog = false })
     }
 
     // ── 重置确认弹窗 ──

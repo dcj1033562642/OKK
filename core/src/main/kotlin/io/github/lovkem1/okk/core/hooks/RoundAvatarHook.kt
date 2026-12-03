@@ -7,9 +7,9 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import android.widget.ImageView
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
+import io.github.lovkem1.okk.core.xposed.XC_MethodHook
+import io.github.lovkem1.okk.core.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedHelpers
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.lang.reflect.Method
@@ -256,7 +256,7 @@ object RoundAvatarHook {
         return runCatching {
             loadDexKitNative(context, modulePath)
             var n = 0
-            DexKitBridge.create(classLoader, true).use { bridge ->
+            io.github.lovkem1.okk.core.compat.DexKitSupport.withBridge(classLoader) { bridge ->
                 bridge.findMethod {
                     matcher {
                         usingEqStrings(AVATAR_LOG)

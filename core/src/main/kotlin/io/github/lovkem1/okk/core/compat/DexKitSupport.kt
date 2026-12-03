@@ -3,7 +3,7 @@ package io.github.lovkem1.okk.core.compat
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import de.robv.android.xposed.XposedBridge
+import io.github.lovkem1.okk.core.xposed.XposedBridge
 import org.luckypray.dexkit.DexKitBridge
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,6 +32,36 @@ object DexKitSupport {
         }
     }
 
+    /**
+     * 进程内复用的 DexKitBridge。
+     *
+     * 旧实现每次查询都 `DexKitBridge.create(...).use{}`，等于每次都重新解析宿主全部 dex
+     * （ANR 栈里就是 `DexKitBridge.nativeInitDexKitByClassLoader`）。微信 8.0.80 上
+     * 30+ 个功能各建一次，启动期主线程累计 10s 以上，直接 `failed to complete startup`。
+     * 现在整个进程共用一份，dex 只解析一次，后续查询走已建好的索引。
+     */
+    @Volatile private var cachedBridge: DexKitBridge? = null
+    @Volatile private var cachedBridgeLoader: ClassLoader? = null
+
+    private fun obtainBridge(classLoader: ClassLoader): DexKitBridge? {
+        cachedBridge?.let { if (cachedBridgeLoader === classLoader) return it }
+        synchronized(this) {
+            cachedBridge?.let { if (cachedBridgeLoader === classLoader) return it }
+            // 宿主换 ClassLoader（换了微信版本）时旧的作废，重建一份
+            cachedBridge?.let { runCatching { it.close() } }
+            cachedBridge = null
+            cachedBridgeLoader = null
+            return runCatching { DexKitBridge.create(classLoader, true) }
+                .onFailure { xlog("bridge create fail: ${it.javaClass.simpleName}: ${it.message}") }
+                .getOrNull()
+                ?.also {
+                    cachedBridge = it
+                    cachedBridgeLoader = classLoader
+                    xlog("bridge created (reused for this process)")
+                }
+        }
+    }
+
     fun <T> withBridge(
         context: Context,
         classLoader: ClassLoader,
@@ -39,8 +69,22 @@ object DexKitSupport {
         block: (DexKitBridge) -> T
     ): T? {
         if (!ensureNative(context, modulePath)) return null
+        // 注意：不能 use{}，单例 bridge 一旦 close 后续全部失效
+        val bridge = obtainBridge(classLoader) ?: return null
         return runCatching {
-            DexKitBridge.create(classLoader, true).use(block)
+            block(bridge)
+        }.onFailure {
+            xlog("bridge fail: ${it.javaClass.simpleName}: ${it.message}")
+        }.getOrNull()
+    }
+
+    /**
+     * 供已经自己 `loadDexKitNative()` 过的 Hook 直接复用进程级 bridge。
+     */
+    fun <T> withBridge(classLoader: ClassLoader, block: (DexKitBridge) -> T): T? {
+        val bridge = obtainBridge(classLoader) ?: return null
+        return runCatching {
+            block(bridge)
         }.onFailure {
             xlog("bridge fail: ${it.javaClass.simpleName}: ${it.message}")
         }.getOrNull()
@@ -63,7 +107,7 @@ object DexKitSupport {
         val result = withBridge(context, classLoader, modulePath) { bridge ->
             findClassByUsingStrings(bridge, classLoader, *strings)
         }
-        DexKitCache.put(context, cacheKey, result?.name ?: "NULL")
+        DexKitCache.putNullable(context, cacheKey, result?.name)
         return result
     }
 
@@ -202,7 +246,7 @@ object DexKitSupport {
                 }.firstOrNull()?.getMethodInstance(classLoader)
             }.getOrNull()
         }
-        DexKitCache.put(context, cacheKey, encodeMethod(result) ?: "NULL")
+        DexKitCache.putNullable(context, cacheKey, encodeMethod(result))
         return result
     }
 

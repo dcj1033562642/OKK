@@ -36,3 +36,11 @@ Release信息文档.md
 密钥管理文档.md
 release-okk.keystore
 _pub.json
+
+# 本地工作区（记忆 / 工件 / 会话日志）
+.workbuddy/
+
+# 内部分析报告（不入公开仓库）
+API102迁移交付报告.md
+API102验证与虚拟定位排查报告.md
+OKK代码审阅报告.md
