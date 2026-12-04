@@ -4,7 +4,9 @@
 #   powershell -File pack.ps1              # 仅构建（默认不安装）
 #   powershell -File pack.ps1 -Install     # 构建后 adb 安装并强停微信
 param(
-    [switch]$Install
+    [switch]$Install,
+    # 不升版本号时用于区分修 bug 包：Lokk-1.2.80-fix-grouptab.apk
+    [string]$Tag = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -106,7 +108,8 @@ try {
     }
 
     $latest = Join-Path $OutDir "Lokk-latest.apk"
-    $named = Join-Path $OutDir "Lokk-$verName.apk"
+    $suffix = if ([string]::IsNullOrWhiteSpace($Tag)) { "" } else { "-$($Tag.Trim('-'))" }
+    $named = Join-Path $OutDir "Lokk-$verName$suffix.apk"
     Copy-Item $apk $latest -Force
     Copy-Item $apk $named -Force
 

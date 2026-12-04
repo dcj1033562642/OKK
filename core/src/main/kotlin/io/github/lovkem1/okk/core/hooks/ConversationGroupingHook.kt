@@ -452,17 +452,41 @@ object ConversationGroupingHook {
         lastSelectedGroupId = groupId
 
         ConversationGroupConfig.setSelectedGroupId(groupId)
+        // groupById 走 loadGroups()，预设开关变更/配置文件里残留自定义分组时会取不到；
+        // 取不到就从预定义谓词兜底构造，保证 activePredicate 不为 null。
         val group = ConversationGroupConfig.groupById(groupId)
-        activePredicate = group?.let { ConversationGroupConfig.buildPredicate(it) }
+        val predicate = group?.let { ConversationGroupConfig.buildPredicate(it) }
+            ?: fallbackPredicate(groupId)
+        activePredicate = predicate
+        xlog("selectTab: id=$groupId group=${group?.name} predicate=${predicate?.take(80)}")
         mainHandler.post {
             reloadConversations()
         }
     }
 
+    /** 预设分组的兜底谓词：groupById 取不到时也能切分组 */
+    private fun fallbackPredicate(id: String): String? = when (id) {
+        ConversationGroupConfig.ID_ALL -> null
+        ConversationGroupConfig.ID_UNREAD ->
+            "(rconversation.unReadCount > 0 OR rconversation.unReadMuteCount > 0)"
+        ConversationGroupConfig.ID_FRIENDS ->
+            "(rconversation.username NOT LIKE '%@chatroom' AND rconversation.username NOT LIKE '%@im.chatroom' " +
+                "AND rconversation.username NOT LIKE 'gh_%' AND rconversation.username NOT LIKE '%@openim')"
+        ConversationGroupConfig.ID_GROUPS -> "(rconversation.username LIKE '%@chatroom')"
+        ConversationGroupConfig.ID_SERVICES -> "(rconversation.parentRef = 'service_officialaccounts')"
+        ConversationGroupConfig.ID_OFFICIALS -> "(rconversation.parentRef = 'officialaccounts')"
+        ConversationGroupConfig.ID_OPENIM ->
+            "(rconversation.username LIKE '%@openim' OR rconversation.username LIKE '%@im.chatroom')"
+        else -> null
+    }
+
     private fun refreshTabs() {
         val selectedId = ConversationGroupConfig.selectedGroupId()
         val group = ConversationGroupConfig.groupById(selectedId)
-        activePredicate = group?.let { ConversationGroupConfig.buildPredicate(it) }
+        val predicate = group?.let { ConversationGroupConfig.buildPredicate(it) }
+            ?: fallbackPredicate(selectedId)
+        activePredicate = predicate
+        xlog("refreshTabs: id=$selectedId predicate=${predicate?.take(80)}")
         tabsViewRef?.refreshState()
         reloadConversations()
     }
@@ -537,6 +561,28 @@ object ConversationGroupingHook {
                     })
                 }
             }
+            // 关键兜底：storage 实例往往在模块安装前就创建好了，构造 hook 根本不会触发
+            // （日志里表现为 reloadConversations failed: storageRef=null）。
+            // 工厂方法在切页/刷新时会被反复调用，补上这条路径才能稳拿实例。
+            val factoryClazz = runCatching { XposedHelpers.findClass("com.tencent.mm.model.bh", cl) }.getOrNull()
+            factoryClazz?.declaredMethods?.forEach { m ->
+                if (m.returnType != convStorageClazz &&
+                    !convStorageClazz.isAssignableFrom(m.returnType)
+                ) return@forEach
+                runCatching {
+                    m.isAccessible = true
+                    XposedBridge.hookMethod(m, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
+                            val instance = param.result ?: return
+                            storageSeen.add(instance)
+                            if (storageRef == null) {
+                                storageRef = instance
+                                xlog("Captured storageRef from factory: $instance")
+                            }
+                        }
+                    })
+                }
+            }
 
         } else {
             xlog("ConversationStorage not found via DexKit, using fallback probe")
@@ -582,10 +628,36 @@ object ConversationGroupingHook {
 
     fun getStorageInstance(): Any? = storageRef ?: storageSeen.lastOrNull()
 
+    /** 从宿主对象字段里直接找 storage 实例，不依赖构造/工厂 hook 时机 */
+    private fun findStorageFrom(target: Any?): Any? {
+        val clazz = storageClazz ?: return null
+        if (target == null) return null
+        var c: Class<*>? = target.javaClass
+        while (c != null) {
+            for (f in c.declaredFields) {
+                if (!clazz.isAssignableFrom(f.type)) continue
+                runCatching {
+                    f.isAccessible = true
+                    val v = f.get(target)
+                    if (v != null && clazz.isInstance(v)) {
+                        storageRef = v
+                        xlog("findStorageFrom ${target.javaClass.simpleName}: $v")
+                        return v
+                    }
+                }
+            }
+            c = c.superclass
+        }
+        return null
+    }
+
     fun forceReloadConversations() = reloadConversations()
 
     private fun reloadConversations() {
-        val s = storageRef ?: storageSeen.lastOrNull()
+        var s = storageRef ?: storageSeen.lastOrNull()
+        if (s == null) {
+            s = findStorageFrom(mainUiRef) ?: findStorageFrom(listViewRef?.context)
+        }
         val m = notifyMethod
         if (s != null && m != null) {
             runCatching {
@@ -607,7 +679,17 @@ object ConversationGroupingHook {
             xlog("reloadConversations failed: storageRef=$s, notifyMethod=$m")
         }
 
-        // 保底：刷新 MainUI ListView Adapter
+        // 保底 1：直接通知会话列表 adapter（ storage 拿不到时也要让切分组有反应）
+        runCatching {
+            listViewRef?.adapter?.let { adapter ->
+                val mItem = adapter.javaClass.getMethod("notifyDataSetChanged")
+                mItem.isAccessible = true
+                mItem.invoke(adapter)
+                xlog("reloadConversations: adapter.notifyDataSetChanged fallback")
+            }
+        }
+
+        // 保底 2：刷新 MainUI ListView Adapter
         val main = mainUiRef ?: return
         var curr: Class<*>? = main.javaClass
         while (curr != null) {

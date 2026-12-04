@@ -944,12 +944,14 @@ object SettingsEntryHook {
     }
 
     private fun attachFloatingEntry(activity: Activity) {
-        val root = activity.window?.decorView?.findViewById<View>(android.R.id.content) as? ViewGroup ?: return
+        // 必须挂到整屏 decorView：android.R.id.content 的原点已下移到标题栏下方，
+        // 放在那里无论怎么调 topMargin 都到不了「设置」标题同一行。
+        val root = activity.window?.decorView as? ViewGroup ?: return
         // 已添加则跳过（Activity 重建时 findViewById 会重新查找）
         if (root.findViewWithTag<View>(FLOATING_ENTRY_TAG) != null) return
 
         val density = activity.resources.displayMetrics.density
-        val sizePx = (46 * density).toInt()
+        val sizePx = (40 * density).toInt()
         val btn = TextView(activity).apply {
             tag = FLOATING_ENTRY_TAG
             text = "Lokk"
@@ -967,10 +969,16 @@ object SettingsEntryHook {
             elevation = 6f * density
             setOnClickListener { openSettings(activity) }
         }
+        // 放到搜索框上方的顶栏右侧（原来悬浮在右下角会挡内容）
+        val statusBarHeight = runCatching {
+            val id = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (id > 0) activity.resources.getDimensionPixelSize(id) else 0
+        }.getOrDefault(0)
         val lp = FrameLayout.LayoutParams(sizePx, sizePx).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            bottomMargin = (88 * density).toInt()
-            rightMargin = (16 * density).toInt()
+            gravity = Gravity.TOP or Gravity.END
+            // 与「设置」标题同一行的最右侧
+            topMargin = statusBarHeight + (6 * density).toInt()
+            rightMargin = (10 * density).toInt()
         }
         root.addView(btn, lp)
         xlog("floating Lokk entry attached on ${activity.javaClass.simpleName}")

@@ -130,7 +130,8 @@ private fun FeatureCategory.icon(): ImageVector = when (this) {
 fun FeaturesPager(
     query: String,
     onQueryChange: (String) -> Unit,
-    onOpenCategory: (FeatureCategory) -> Unit
+    onOpenCategory: (FeatureCategory) -> Unit,
+    onClose: () -> Unit = {}
 ) {
     val searching = query.isNotBlank()
     BackHandler(enabled = searching) { onQueryChange("") }
@@ -146,7 +147,10 @@ fun FeaturesPager(
         }
     }
 
-    MiuixListScaffold(title = "功能大厅") {
+    MiuixListScaffold(
+        title = "功能大厅",
+        actions = { CloseIconButton(onClick = onClose) }
+    ) {
         // 搜索框
         item(key = "search") {
             TextField(

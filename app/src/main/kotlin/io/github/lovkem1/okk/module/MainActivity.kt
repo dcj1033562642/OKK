@@ -1127,12 +1127,13 @@ class MainActivity : AppCompatActivity() {
             switchRow("防撤回", "拦截撤回指令，保留原消息", Keys.ANTI_REVOKE, true) {
                 renderContent()
             },
+            // 防自己撤回暂不可用：微信 8.0.79 本地就改掉了消息，源头拦截来不及，置灰
             switchRow(
-                "保留自己撤回",
-                "自己撤回的消息也拦截保留",
+                "保留自己撤回（暂不可用）",
+                "当前微信版本暂不支持，功能已置灰",
                 Keys.ANTI_REVOKE_KEEP_SELF,
                 false,
-                enabled = bool(Keys.ANTI_REVOKE, true)
+                enabled = false
             ),
             switchRow(
                 "显示撤回提示",

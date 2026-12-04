@@ -105,7 +105,7 @@ private fun levelColor(level: Char): Color = when (level) {
 private const val LOG_COLLAPSE_LINES = 4
 
 @Composable
-fun LogsPager() {
+fun LogsPager(onClose: () -> Unit = {}) {
     val context = LocalContext.current
     val act = context as? Activity
     var refreshTick by remember { mutableIntStateOf(0) }
@@ -113,8 +113,11 @@ fun LogsPager() {
         mutableStateOf(runCatching { ModuleLog.isEnabled() }.getOrDefault(false))
     }
 
+    // 读日志/报告都是文件 IO，必须离开主线程：日志文件上千行时主线程读会直接冻住设置页
     val logText by produceState(initialValue = "", key1 = logEnabled, key2 = refreshTick) {
-        value = runCatching { ModuleLog.text(800) }.getOrDefault("")
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { ModuleLog.text(800) }.getOrDefault("")
+        }
     }
     val entries = remember(logText) { parseLog(logText).take(60) }
 
@@ -122,11 +125,13 @@ fun LogsPager() {
     val wxVer = remember(refreshTick) {
         runCatching { io.github.lovkem1.okk.core.compat.WeChatVersion.resolve(context)?.summary() }.getOrNull()
     }
-    val compat = remember(refreshTick) {
-        runCatching {
-            io.github.lovkem1.okk.core.compat.CompatReportStore.lastReport
-                ?: io.github.lovkem1.okk.core.compat.CompatReportStore.loadReport()
-        }.getOrNull()
+    val compat by produceState<io.github.lovkem1.okk.core.compat.CompatReport?>(null, refreshTick) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                io.github.lovkem1.okk.core.compat.CompatReportStore.lastReport
+                    ?: io.github.lovkem1.okk.core.compat.CompatReportStore.loadReport()
+            }.getOrNull()
+        }
     }
     val hookSum = remember(refreshTick) {
         runCatching { FeatureHookRegistry.summaryLine() }.getOrDefault("未知")
@@ -162,6 +167,7 @@ fun LogsPager() {
     MiuixListScaffold(
         title = "日志",
         spacing = 10.dp,
+        actions = { CloseIconButton(onClick = onClose) },
     ) {
 
 

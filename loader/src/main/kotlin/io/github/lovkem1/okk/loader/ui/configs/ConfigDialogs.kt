@@ -220,7 +220,9 @@ fun ConfigSwitch(
         }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = { v ->
+                if (!enabled) return@Switch
                 checked = v
                 runCatching { PublicConfigStore.putBoolean(key, v, true) }
                 onChanged?.invoke()
@@ -507,9 +509,40 @@ fun ConfigSlider(
 @Composable
 fun AntiRevokeConfigDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    // 提醒方式二选一：提醒 / 不提醒（不提醒时消息照样保留，只是不追加提示文案）
+    var noticeEnabled by remember {
+        mutableStateOf(
+            runCatching { PublicConfigStore.getBoolean("revoke_notice_enabled", true) }.getOrDefault(true)
+        )
+    }
     ConfigDialog(title = "防撤回设置", onDismiss = onDismiss) {
-        ConfigSwitch(title = "显示撤回提示", summary = "在聊天中追加系统撤回提示文案", key = "revoke_notice_enabled", default = true)
-        ConfigSwitch(title = "保留自己撤回", summary = "自己撤回的消息也同样拦截保存", key = "anti_revoke_keep_self", default = true)
+        ConfigSectionLabel("撤回提醒方式")
+        ConfigButton(
+            text = if (noticeEnabled) "● 提醒：追加撤回提示文案" else "○ 提醒：追加撤回提示文案",
+            primary = noticeEnabled
+        ) {
+            noticeEnabled = true
+            PublicConfigStore.putBoolean("revoke_notice_enabled", true, false)
+            Toast.makeText(context, "已开启撤回提醒", Toast.LENGTH_SHORT).show()
+        }
+        ConfigButton(
+            text = if (!noticeEnabled) "● 不提醒：只保留消息，不加提示" else "○ 不提醒：只保留消息，不加提示",
+            primary = !noticeEnabled
+        ) {
+            noticeEnabled = false
+            PublicConfigStore.putBoolean("revoke_notice_enabled", false, false)
+            Toast.makeText(context, "已设为不提醒，消息仍会保留", Toast.LENGTH_SHORT).show()
+        }
+
+        // 防自己撤回暂不可用：微信 8.0.79 在本地就改掉了消息，拦截源头来不及，
+        // 先置灰避免用户以为开关有效。代码逻辑已回退到发版基线。
+        ConfigSwitch(
+            title = "保留自己撤回（暂不可用）",
+            summary = "当前微信版本暂不支持，功能已置灰",
+            key = "anti_revoke_keep_self",
+            default = false,
+            enabled = false
+        )
 
         ConfigSectionLabel("撤回提示模板 (参考 WA 预设与变量)")
         ConfigTextFieldWithChips(

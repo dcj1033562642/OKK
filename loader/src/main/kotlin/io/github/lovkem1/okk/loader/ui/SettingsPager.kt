@@ -51,7 +51,7 @@ private const val KEY_NIGHT = "night_mode"
 private const val KEY_NIGHT_FOLLOW = "night_mode_follow"
 
 @Composable
-fun SettingsPager(onDarkChange: (Boolean) -> Unit) {
+fun SettingsPager(onDarkChange: (Boolean) -> Unit, onClose: () -> Unit = {}) {
     val context = LocalContext.current
     var showResetDialog by remember { mutableStateOf(false) }
     var showSupportDialog by remember { mutableStateOf(false) }
@@ -90,7 +90,10 @@ fun SettingsPager(onDarkChange: (Boolean) -> Unit) {
         }
     }
 
-    MiuixListScaffold(title = "设置") {
+    MiuixListScaffold(
+        title = "设置",
+        actions = { CloseIconButton(onClick = onClose) }
+    ) {
         // ── 界面（对齐 wcx "界面" 分区）──
         item(key = "ui_title") {
             MiuixSmallTitle(text = "界面与外观", modifier = Modifier.padding(top = 12.dp))

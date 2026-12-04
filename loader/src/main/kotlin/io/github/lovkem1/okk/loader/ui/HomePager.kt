@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun HomePager() {
+fun HomePager(onClose: () -> Unit = {}) {
     val context = LocalContext.current
     val total = remember { FeatureCatalog.allFeatures.size }
     val onCount = remember { FeatureCatalog.getTotalOnCount() }
@@ -67,7 +67,10 @@ fun HomePager() {
     val heroTitle = if (heroOk) "模块运行正常" else "$issueTotal 项功能需关注"
     val heroSub = if (heroOk) "LSPosed · ${wxVer ?: "微信"} · v$okkVerName" else "部分功能未生效或加载失败"
 
-    MiuixListScaffold(title = "Welcome Lokk!") {
+    MiuixListScaffold(
+        title = "Welcome Lokk!",
+        actions = { CloseIconButton(onClick = onClose) }
+    ) {
         // ── 主卡片区域：左侧 Lokk 放大美化卡片 + 右侧 (已启用 / 全部功能) 上下双方块 ──
         item(key = "main_banner") {
             Spacer(Modifier.height(4.dp))

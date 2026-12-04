@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Arrow_back
+import com.composables.icons.materialsymbols.outlined.Close
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -86,6 +87,24 @@ fun BackIconButton(onClick: () -> Unit) {
         Icon(
             imageVector = MaterialSymbols.Outlined.Arrow_back,
             contentDescription = "返回",
+            tint = MiuixTheme.colorScheme.onBackground
+        )
+    }
+}
+
+/**
+ * 关闭按钮：设置页顶栏右上角常驻出口。
+ *
+ * 设置页是挂在微信 Activity 上的全屏 Dialog，退出原本只依赖系统返回键/手势；
+ * 一旦返回被输入法或宿主拦截，用户会被困在页内（只能杀微信）。这里给一个
+ * 不依赖任何返回链路的可见出口。
+ */
+@Composable
+fun CloseIconButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = MaterialSymbols.Outlined.Close,
+            contentDescription = "关闭设置",
             tint = MiuixTheme.colorScheme.onBackground
         )
     }

@@ -114,10 +114,15 @@ object ConversationGroupConfig {
         val orderRaw = PublicConfigStore.getString(KEY_ORDER, "")
         val order = orderRaw.split(",").filter { it.isNotBlank() }
         val all = presetGroups() + validCustom
-        return if (order.isEmpty()) all else {
+        val merged = if (order.isEmpty()) all else {
             val byId = all.associateBy { it.id }
             order.mapNotNull { byId[it] } + all.filter { it.id !in order }
         }
+        // KEY_ORDER 若被写成重复 id（拖拽/旧版本残留），上面会产出两个同 id 分组，
+        // Compose LazyRow 的 key 重复会直接抛 IllegalArgumentException 让微信闪退。
+        // 这里在数据源头去重，id 唯一是 UI 层的前提。
+        val seen = HashSet<String>()
+        return merged.filter { seen.add(it.id) }
     }
 
     /** 解析 conversation_groups JSON 字符串 */

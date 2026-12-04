@@ -462,7 +462,6 @@ object SwipeDeleteKeepHook {
             isPinned && !night -> Color.parseColor("#E6E8ED")
             else -> Color.parseColor("#FFFFFF")
         }
-        val pressedBg = Color.parseColor(if (night) "#44444A" else "#DCDFE6")
         val strokeColor = when {
             isPinned && night -> Color.parseColor("#40FFFFFF")
             !isPinned && night -> Color.parseColor("#14FFFFFF")
@@ -478,15 +477,10 @@ object SwipeDeleteKeepHook {
             setStroke(strokeWidth, strokeColor)
         }
 
-        val pressedDrawable = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            this.cornerRadius = cornerRadius
-            setColor(pressedBg)
-            setStroke(strokeWidth, strokeColor)
-        }
-
+        // 只保留 normal 态：ListView 滑动/复用时会把 state_pressed 残留到某个 child，
+        // 用 pressed drawable 会让那一条颜色跟其它条目不一致、滑动时来回闪烁。
+        // 选中反馈交给 ListView 自身的 selector，row 背景保持恒定。
         val stateList = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
             addState(intArrayOf(), normalDrawable)
         }
 

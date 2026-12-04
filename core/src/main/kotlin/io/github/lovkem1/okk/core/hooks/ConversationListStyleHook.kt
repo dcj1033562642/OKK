@@ -277,7 +277,9 @@ object ConversationListStyleHook {
         val insetDp = getInsetDp()
         val insetPx = (insetDp * density + 0.5f).toInt()
 
-        if (isApplied && lastNight == night && row.background != null && row.paddingLeft >= insetPx) {
+        // 不要用 row.background != null 当「已应用」依据：ListView 复用时会把
+        // 系统 selector/选中态 drawable 塞进来，导致误判跳过重设，表现为条目颜色不一致/闪烁。
+        if (isApplied && lastNight == night && row.paddingLeft >= insetPx) {
             return
         }
 

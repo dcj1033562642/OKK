@@ -81,18 +81,21 @@ fun OKKSettingsRoot(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1,
+                // 只组合当前页：首屏组合成本直接决定「打开设置页是否像卡死」，
+                // 相邻页（首页含设备信息/统计）留到滑动时再组合。
+                beyondViewportPageCount = 0,
                 userScrollEnabled = true
             ) { pageIdx ->
                 when (MainTab.entries.getOrNull(pageIdx) ?: MainTab.Home) {
-                    MainTab.Home -> HomePager()
+                    MainTab.Home -> HomePager(onClose = onExitRoot)
                     MainTab.Features -> FeaturesPager(
                         query = featuresQuery,
                         onQueryChange = { featuresQuery = it },
-                        onOpenCategory = { stack.add(NavTarget.Category(it)) }
+                        onOpenCategory = { stack.add(NavTarget.Category(it)) },
+                        onClose = onExitRoot
                     )
-                    MainTab.Logs -> LogsPager()
-                    MainTab.Settings -> SettingsPager(onDarkChange = onDarkChange)
+                    MainTab.Logs -> LogsPager(onClose = onExitRoot)
+                    MainTab.Settings -> SettingsPager(onDarkChange = onDarkChange, onClose = onExitRoot)
                 }
             }
 

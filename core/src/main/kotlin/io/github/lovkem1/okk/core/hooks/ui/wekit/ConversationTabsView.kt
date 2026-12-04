@@ -82,11 +82,25 @@ class ConversationTabsView(
 
     private val groupsState = mutableStateOf(ConversationGroupConfig.loadGroups())
     private val selectedGroupIdState = mutableStateOf(ConversationGroupConfig.selectedGroupId())
+    private var composeView: ComposeView? = null
+    private var contentAttached = false
 
     init {
         val cv = ComposeView(context).apply {
             setWkLifecycleOwner(lifecycleOwner)
-            setContent {
+            // setContent 不能在这里调用：addHeaderView 时 View 尚未 attach 到 window，
+            // Compose 组合阶段取 windowRecomposer 会抛 IllegalStateException 让微信闪退。
+            // 延迟到 onAttachedToWindow 里再组合。
+        }
+        composeView = cv
+        addView(cv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun attachContent() {
+        if (contentAttached) return
+        val cv = composeView ?: return
+        contentAttached = true
+        cv.setContent {
                 WkInjectedTheme {
                     var groups by groupsState
                     var selectedId by selectedGroupIdState
@@ -115,9 +129,7 @@ class ConversationTabsView(
                         }
                     )
                 }
-            }
         }
-        addView(cv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     fun refreshState() {
@@ -127,6 +139,7 @@ class ConversationTabsView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        runCatching { attachContent() }
         runCatching {
             var p: Any? = parent
             while (p is android.view.View) {
@@ -161,7 +174,9 @@ private fun ConversationTabs(
 
     val orderedGroups = remember(order, groups) {
         val byId = groups.associateBy { it.id }
-        order.mapNotNull { byId[it] }
+        // 双保险：即便外部传入的 groups 有重复 id，也不让 LazyRow 的 key 撞车
+        val seen = HashSet<String>()
+        order.mapNotNull { byId[it] }.filter { seen.add(it.id) }
     }
 
     val count = orderedGroups.size

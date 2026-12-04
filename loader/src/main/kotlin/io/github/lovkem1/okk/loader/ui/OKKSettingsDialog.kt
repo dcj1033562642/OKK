@@ -64,6 +64,52 @@ object OKKSettingsDialog {
     @Volatile
     private var lastBackTime = 0L
 
+    /** 最近一次「按返回只用来收键盘」的时刻，用于避免输入法状态残留把返回键永久吃掉 */
+    @Volatile
+    private var lastKeyboardHideTime = 0L
+
+    /** 设置页存续期内的主线程看门狗：卡死时把主线程堆栈写进日志，便于定位 */
+    @Volatile
+    private var watchdogAlive = false
+
+    private fun startMainLooperWatchdog() {
+        if (watchdogAlive) return
+        watchdogAlive = true
+        val t = Thread {
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            var lastReport = 0L
+            while (watchdogAlive) {
+                val latch = java.util.concurrent.CountDownLatch(1)
+                val posted = runCatching { handler.post { latch.countDown() } }.getOrDefault(false)
+                val replied = posted && runCatching {
+                    latch.await(4, java.util.concurrent.TimeUnit.SECONDS)
+                }.getOrDefault(false)
+                if (!replied && watchdogAlive) {
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastReport > 8_000) {
+                        lastReport = now
+                        runCatching {
+                            val st = android.os.Looper.getMainLooper().thread.stackTrace
+                            val brief = st.take(24).joinToString("\n    at ")
+                            io.github.lovkem1.okk.core.hooks.ModuleLog.e(
+                                "[OKKSettings] 主线程阻塞 >4s:\n    at $brief"
+                            )
+                            XposedBridge.log("[OKK-SettingsEntry] main thread blocked >4s:\n    at $brief")
+                        }
+                    }
+                }
+                runCatching { Thread.sleep(1_500) }
+            }
+        }
+        t.isDaemon = true
+        t.name = "OKK-SettingsWatchdog"
+        t.start()
+    }
+
+    private fun stopMainLooperWatchdog() {
+        watchdogAlive = false
+    }
+
     // 追踪最近一次 resume 的有效 Activity：host 失效时自愈回退
     @Volatile private var lastValidActivityRef: WeakReference<Activity>? = null
     @Volatile private var lifecycleRegistered = false
@@ -173,7 +219,9 @@ object OKKSettingsDialog {
      */
     fun show(
         host: Activity,
-        start: EmbeddedSettingsUi.StartTarget = EmbeddedSettingsUi.StartTarget.Features
+        start: EmbeddedSettingsUi.StartTarget = EmbeddedSettingsUi.StartTarget.Features,
+        /** 直接挂 Compose（跳过 loading 层）。仅用于 loading 路径失败后的兜底重试。 */
+        skipLoading: Boolean = false
     ) {
         ensureActivityTracker(host)
         val host = resolveValidHost(host) ?: return
@@ -195,15 +243,25 @@ object OKKSettingsDialog {
             var hostCallbackCleanup: (() -> Unit)? = null
             var backInvokedCleanup: (() -> Unit)? = null
             val exiting = java.util.concurrent.atomic.AtomicBoolean(false)
+            // Compose 组合耗时打点（毫秒），首次打开可据此判断「是不是组合太慢卡住了」
+            val composeStartAt = java.util.concurrent.atomic.AtomicLong(0L)
 
             val dialog = object : Dialog(host, android.R.style.Theme_DeviceDefault_Light_NoActionBar) {
                 override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                     if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                         if (event.action == KeyEvent.ACTION_UP) {
                             val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                            if (imm != null && imm.isAcceptingText) {
-                                (currentFocus ?: host.currentFocus)?.windowToken?.let {
-                                    imm.hideSoftInputFromWindow(it, 0)
+                            val now = SystemClock.uptimeMillis()
+                            // 输入法只在「刚弹起」时吃一次返回；否则 isAcceptingText 在部分 ROM
+                            // 上会长时间为 true，BACK 被永远只当"收键盘"吞掉，表现为设置页退不出去。
+                            val keyboardJustHidden = now - lastKeyboardHideTime < 600
+                            if (!keyboardJustHidden && imm != null && imm.isAcceptingText) {
+                                lastKeyboardHideTime = now
+                                runCatching { (currentFocus ?: host.currentFocus)?.clearFocus() }
+                                runCatching {
+                                    (currentFocus ?: host.currentFocus)?.windowToken?.let {
+                                        imm.hideSoftInputFromWindow(it, 0)
+                                    }
                                 }
                             } else {
                                 dispatchBackSafe(owner)
@@ -279,6 +337,16 @@ object OKKSettingsDialog {
                             LaunchedEffect(Unit) {
                                 kotlinx.coroutines.delay(120)
                                 firstFrameReady = true
+                                runCatching {
+                                    val started = composeStartAt.get()
+                                    if (started > 0L) {
+                                        val cost = SystemClock.uptimeMillis() - started
+                                        io.github.lovkem1.okk.core.hooks.ModuleLog.i(
+                                            "[OKKSettings] first frame ${cost}ms"
+                                        )
+                                        XposedBridge.log("[OKK-SettingsEntry] first frame ${cost}ms")
+                                    }
+                                }
                             }
                             Box(Modifier.fillMaxSize()) {
                                 OKKSettingsRoot(
@@ -311,7 +379,6 @@ object OKKSettingsDialog {
                 }
             }
 
-            dialog.setContentView(root)
             dialog.setOnDismissListener {
                 hostCallbackCleanup?.invoke()
                 hostCallbackCleanup = null
@@ -319,10 +386,73 @@ object OKKSettingsDialog {
                 backInvokedCleanup = null
                 openDialog = null
                 currentOwner = null
+                stopMainLooperWatchdog()
                 owner.destroy()
             }
-            openDialog = dialog
-            dialog.show()
+
+            if (skipLoading) {
+                // 兜底路径：与旧实现一致，show 之前就把 Compose 设为 contentView，一定能调起
+                dialog.setContentView(root)
+                openDialog = dialog
+                dialog.show()
+                startMainLooperWatchdog()
+            } else {
+                // 轻量 loading 层：先上屏一个纯 View 的「正在打开设置」，
+                // 让首帧立刻可见；Compose 组合（首次要加载大量类）等这一帧画完再开始，
+                // 否则就是全屏黑/白干等，观感上等同「卡死」。
+                // 注意：loading 必须直接作为 contentView，中间不能再套一层 ViewGroup，
+                // 否则那层拿不到 ViewTreeLifecycleOwner，Compose 会抛
+                // IllegalStateException: ViewTreeLifecycleOwner not found from FrameLayout。
+                val dark = EmbeddedSettingsUi.isWeChatDark(host)
+                val loadingView = android.widget.LinearLayout(host).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundColor(if (dark) 0xFF0E0E0E.toInt() else 0xFFF7F8FA.toInt())
+                    addView(
+                        android.widget.ProgressBar(host),
+                        android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    )
+                    addView(
+                        android.widget.TextView(host).apply {
+                            text = "正在打开设置…"
+                            textSize = 13f
+                            setTextColor(if (dark) 0xFF9E9E9E.toInt() else 0xFF72757C.toInt())
+                        },
+                        android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = (24 * host.resources.displayMetrics.density).toInt() }
+                    )
+                }
+
+                dialog.setContentView(loadingView)
+                openDialog = dialog
+                dialog.show()
+                startMainLooperWatchdog()
+
+                // 先让 loading 帧真正画出来，再把 contentView 换成 Compose
+                loadingView.post {
+                    runCatching {
+                        if (!dialog.isShowing) return@post
+                        composeStartAt.set(SystemClock.uptimeMillis())
+                        dialog.setContentView(root)
+                    }.onFailure { err ->
+                        io.github.lovkem1.okk.core.hooks.ModuleLog.e("[OKKSettings] attach root fail: $err")
+                        XposedBridge.log("[OKK-SettingsEntry] attach root fail: $err")
+                        // 兜底重试：关掉当前 Dialog，用旧路径（无 loading 层）重开一次，
+                        // 保证「设置页一定能调起」优先于首屏观感。
+                        runCatching { dialog.dismiss() }
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            runCatching {
+                                if (!host.isFinishing && !host.isDestroyed) show(host, start, skipLoading = true)
+                            }
+                        }, 120L)
+                    }
+                }
+            }
 
             // API 33+：在 Dialog 窗口注册最高优先级系统返回回调，统一走 dispatchBackSafe 防抖。
             // 禁止再用 setOnBackInvokedDispatcher（其内部回调直接调 dispatcher，绕开防抖导致双消费）。
